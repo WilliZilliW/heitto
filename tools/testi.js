@@ -7,6 +7,19 @@ window.heittoTesti = function () {
   let count = 0;
   const check = (ok, name, detail) => { count++; if (!ok) failed.push(`${name}: ${detail}`); };
   const throwOf = events => events.filter(e => e.type === 'throw').map(e => e.data);
+  // every announced flight must end in an event, or the game would show "In the air!" forever
+  const ENDS = ['throw', 'reject', 'lost', 'cancel'];
+  let openFlights = 0, openExample = '';
+  const detect = (samples, opt) => {
+    const ev = H.detectAll(samples, opt);
+    let open = false;
+    for (const e of ev) {
+      if (e.type === 'flight') { if (open) { openFlights++; openExample = openExample || ev.map(x => x.type).join(','); } open = true; }
+      else if (ENDS.includes(e.type)) open = false;
+    }
+    if (open) { openFlights++; openExample = openExample || ev.map(x => x.type).join(','); }
+    return ev;
+  };
   const tol = h => Math.max(0.03, 0.06 * h);   // 60 Hz sampling: about ±15 ms of airtime
   const offsets = [[0, 0, 0], [0.018, 0.045, 0.002], [-0.03, -0.06, 0.004]];
   const turns = deg => Math.floor((deg + 50) / 360), halves = deg => Math.floor((deg + 30) / 180);
@@ -15,7 +28,7 @@ window.heittoTesti = function () {
   let worst = 0;
   for (const hz of [50, 60, 100]) for (const v0 of [1.5, 2, 3, 4, 5, 6, 8, 10]) for (let seed = 1; seed <= 6; seed++) {
     const sim = H.simulate({ v0, seed, hz });
-    const t = throwOf(H.detectAll(sim.samples));
+    const t = throwOf(detect(sim.samples));
     const err = t.length === 1 ? t[0].h - sim.truth.h : NaN;
     if (Math.abs(err) > Math.abs(worst)) worst = err;
     check(t.length === 1 && Math.abs(err) <= tol(sim.truth.h), `korkeus v0=${v0} ${hz}Hz s${seed}`, `${t.length} heittoa, virhe ${(err * 100).toFixed(1)} cm`);
@@ -29,7 +42,7 @@ window.heittoTesti = function () {
     const w0 = [0, 0, 0]; w0[axis] = rev * 2 * Math.PI;
     w0[(axis + 1) % 3] += 0.05; w0[(axis + 2) % 3] -= 0.04;   // no real throw is perfectly clean
     const sim = H.simulate({ v0, w0, r, seed: 11 + axis });
-    const t = throwOf(H.detectAll(sim.samples));
+    const t = throwOf(detect(sim.samples));
     const name = `${names[axis]}-kieppu ${rev} r/s v0=${v0} r=${r}`;
     if (t.length !== 1) { check(false, name, `${t.length} heittoa`); continue; }
     const d = t[0], err = d.h - sim.truth.h;
@@ -56,25 +69,25 @@ window.heittoTesti = function () {
   // 3. iOS reports the accelerometer the other way round
   {
     const sim = H.simulate({ v0: 4, w0: [0, 0, 9], accSign: -1, seed: 5 });
-    const t = throwOf(H.detectAll(sim.samples, { accSign: -1 }));
+    const t = throwOf(detect(sim.samples, { accSign: -1 }));
     check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h) && t[0].tricks.some(x => x.id === 'hyrra'), 'iOS-etumerkki', JSON.stringify(t.map(x => x.h)));
   }
   // 4. no gyroscope: height only
   {
     const sim = H.simulate({ v0: 4, noGyro: true, seed: 6 });
-    const t = throwOf(H.detectAll(sim.samples));
+    const t = throwOf(detect(sim.samples));
     check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h) && !t[0].gyro && t[0].tricks.every(x => x.id === 'pehmea'), 'ei gyroskooppia', JSON.stringify(t.map(x => [x.h, x.tricks.map(y => y.id)])));
   }
   // 5. a drop is not a throw
   for (const dropT of [0.15, 0.45]) {
-    const ev = H.detectAll(H.simulate({ drop: true, dropT, seed: 8 }).samples);
+    const ev = detect(H.simulate({ drop: true, dropT, seed: 8 }).samples);
     check(!ev.some(e => e.type === 'throw'), `pudotus ${dropT} s`, ev.map(e => e.type).join(','));
     if (dropT >= 0.3) check(ev.some(e => e.type === 'drop'), `pudotus ${dropT} s ilmoitetaan`, ev.map(e => e.type).join(','));
   }
   // 6. a dip of the hand just before the throw must not eat the throw
   for (const v0 of [2, 4, 6]) {
     const sim = H.simulate({ v0, windup: true, w0: [0, 0, 7], seed: 9 });
-    const t = throwOf(H.detectAll(sim.samples));
+    const t = throwOf(detect(sim.samples));
     check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h), `vauhdinotto v0=${v0}`, JSON.stringify(t.map(x => x.h.toFixed(3))));
   }
   // 7. a phone waved and turned in the hand for a minute: no throws
@@ -91,7 +104,7 @@ window.heittoTesti = function () {
       const f = rotT([q[0], -q[1], -q[2], -q[3]], [acc[0], acc[1] + G, acc[2]]);
       samples.push({ t: 50 + i * dt, a: f, w: w.slice(), g: true });
     }
-    const ev = H.detectAll(samples);
+    const ev = detect(samples);
     check(!ev.some(e => e.type === 'throw' || e.type === 'flight'), 'heiluttelu kädessä', ev.map(e => e.type).join(','));
   }
   // 8. a swing of the hand: the phone goes light for a moment but stays in the hand (with the tremor of a hand).
@@ -102,7 +115,7 @@ window.heittoTesti = function () {
     // does: only the tremor of the hand tells it apart, so those are left out
     if (Math.abs(tau - 2 * v0 / G) < 0.15 * tau) continue;
     swings++;
-    const ev = H.detectAll(H.simulate({ v0, follow: { tau, k, shake: 1.2 }, w0: seed === 4 ? [0, 0, 3] : [0, 0, 0], seed }).samples, { enforce: true });
+    const ev = detect(H.simulate({ v0, follow: { tau, k, shake: 1.2 }, w0: seed === 4 ? [0, 0, 3] : [0, 0, 0], seed }).samples, { enforce: true });
     const n = ev.filter(e => e.type === 'throw').length;
     swingThrows += n;
     check(n === 0, `kädenheilautus v0=${v0} ${tau} s k=${k} s${seed}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
@@ -110,15 +123,18 @@ window.heittoTesti = function () {
   lines.push(`Kädenheilautuksia ${swings}, heitoiksi laskettu ${swingThrows}`);
   // and real throws, even noisy and spinning ones, are not rejected
   for (const noiseA of [0.15, 0.3]) for (const w0 of [[0, 0, 0], [12, 0, 0], [8, 8, 8], [0, 0, 20]]) for (const v0 of [2, 5]) {
-    const ev = H.detectAll(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples, { enforce: true });
+    const ev = detect(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples, { enforce: true });
     check(throwOf(ev).length === 1 && !ev.some(e => e.type === 'reject'), `kohinainen heitto v0=${v0} w=${w0} kohina ${noiseA}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
   }
   // by default the checks are only measured: the swing still counts, with the verdict attached
   {
-    const ev = H.detectAll(H.simulate({ v0: 3, follow: { tau: 0.3, k: 1, shake: 1.2 }, seed: 3 }).samples);
+    const ev = detect(H.simulate({ v0: 3, follow: { tau: 0.3, k: 1, shake: 1.2 }, seed: 3 }).samples);
     const t = throwOf(ev);
     check(!H.DET.enforce && t.length === 1 && t[0].check && t[0].check.why, 'tarkistus vain mitataan', JSON.stringify(t.map(x => x.check)));
   }
+  // short tosses with a very fast spin: whatever the verdict, each flight ends
+  for (const v0 of [1, 1.5, 2]) for (const seed of [2, 3]) detect(H.simulate({ v0, w0: [30, 0, 0], r: [0.03, 0.05, 0.004], seed }).samples);
+  check(openFlights === 0, 'jokainen lento päättyy', `${openFlights} kesken jäänyttä: ${openExample}`);
   // 9. the trick judge on its own
   const J = f => H.judge(Object.assign({ gyro: true, h: 1, A: [0, 0, 0], total: 0, peak: 0, land: 0, soft: false }, f));
   const has = (r, id, n) => r.tricks.some(t => t.id === id && (n == null || t.n === n));
