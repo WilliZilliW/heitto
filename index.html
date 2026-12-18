@@ -414,7 +414,7 @@ function makeDetector(emit, opt) {
       const gap = s.t - prev.t;
       if (gap <= 0.0005) return;
       if (gap > 0.25) {   // the sensor paused (page hidden): start over
-        if (state === 'flight') emit('lost');
+        if (state === 'flight' || state === 'settle') emit('lost');
         buf = []; prev = null; f = null; state = 'ready';
       }
     }
@@ -508,7 +508,7 @@ function makeDetector(emit, opt) {
     const p = sn[c - 1], q = sn[c];
     const u = clamp((DET.edge - p.e) / Math.max(1e-6, q.e - p.e), 0, 1);
     f.tc = lerp(p.t, q.t, u);
-    if (f.tc - f.tr < DET.minFlight) { f = null; state = 'ready'; return; }   // a wobble in the hand
+    if (f.tc - f.tr < DET.minFlight) { f = null; state = 'ready'; emit('cancel'); return; }   // a wobble in the hand
     f.qc = qnlerp(p.q, q.q, u);
     f.Ac = p.A.map((x, i) => lerp(x, q.A[i], u));
     f.totc = lerp(p.tot, q.tot, u);
@@ -531,11 +531,13 @@ function makeDetector(emit, opt) {
     if (s.t <= f.tc + DET.settle) { f.impact = Math.max(f.impact, s.am); return; }
     const done = f; f = null;
     state = 'cool'; until = done.tc + 0.7;
-    const chk = check(done);
-    if (chk.why && enforce) { emit('reject', chk); return; }
-    const res = evaluate(done);
-    res.check = chk;
-    emit('throw', res);
+    // every flight that was announced ends in an event, so the screen never waits for one forever
+    let chk, res;
+    try {
+      chk = check(done);
+      if (!(chk.why && enforce)) { res = evaluate(done); res.check = chk; }
+    } catch (err) { console.error(err); emit('lost'); return; }
+    if (res) emit('throw', res); else emit('reject', chk);
   }
 
   // Upward speed gained over a list of samples, from the accelerometer along "up" (spin taken out with the fitted
@@ -1386,11 +1388,11 @@ function onDetect(type, data) {
     setStatus(null);
     showResult(data, 'real', rec);
     startAnim(data, 0.6, 0, null);
-  } else if (type === 'drop' || type === 'lost' || type === 'reject') {
+  } else if (type === 'drop' || type === 'lost' || type === 'reject' || type === 'cancel') {
     sfx.flyStop();
     realHero.mode = realHero.res ? 'result' : 'ready';
     if (realHero.res) { show('result'); setStatus(null); } else setStatus(T().readyBig, T().readyText, { pill: true });
-    toast(type === 'drop' ? T().drop : type === 'lost' ? T().lost : T().reject);
+    if (type !== 'cancel') toast(type === 'drop' ? T().drop : type === 'lost' ? T().lost : T().reject);   // a wobble passes quietly
   }
 }
 function startAnim(res, speed, drift, from) {
@@ -1510,6 +1512,8 @@ let meterAt = 0;
 function tickUI(now, pose) {
   if (view.mode === 'real' && realHero.mode === 'flight' && sensor.last) {
     const tAir = Math.max(0, now + 0 - (realHero.flightAt + sensor.perfOff));
+    // safety net: the detector gives up after DET.maxFlight, so a flight shown for longer has lost its ending
+    if (tAir > DET.maxFlight + 1.5) { det.reset(); onDetect('lost'); return; }
     const hMin = G * tAir * tAir / 8;
     $('st-text').textContent = T().flyingText(fmtH(hMin));
     setHud(Math.round(hMin * 1000), hMin, tAir);

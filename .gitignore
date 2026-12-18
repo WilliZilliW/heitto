@@ -1,3 +1,14 @@
 _testi.html
 node_modules/
 www/
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# test-version signing key (public password "android"); never used for Play releases
+!android/testiavain.keystore
+
+# Android Studio editor settings
+android/.idea/
+.idea/
