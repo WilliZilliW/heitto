@@ -126,11 +126,10 @@ window.heittoTesti = function () {
     const ev = detect(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples, { enforce: true });
     check(throwOf(ev).length === 1 && !ev.some(e => e.type === 'reject'), `kohinainen heitto v0=${v0} w=${w0} kohina ${noiseA}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
   }
-  // by default the checks are only measured: the swing still counts, with the verdict attached
+  // by default the check is off: the same swing counts as a throw
   {
     const ev = detect(H.simulate({ v0: 3, follow: { tau: 0.3, k: 1, shake: 1.2 }, seed: 3 }).samples);
-    const t = throwOf(ev);
-    check(!H.DET.enforce && t.length === 1 && t[0].check && t[0].check.why, 'tarkistus vain mitataan', JSON.stringify(t.map(x => x.check)));
+    check(!H.DET.enforce && throwOf(ev).length === 1 && !ev.some(e => e.type === 'reject'), 'tarkistus pois päältä', ev.map(e => e.type).join(','));
   }
   // short tosses with a very fast spin: whatever the verdict, each flight ends
   for (const v0 of [1, 1.5, 2]) for (const seed of [2, 3]) detect(H.simulate({ v0, w0: [30, 0, 0], r: [0.03, 0.05, 0.004], seed }).samples);
