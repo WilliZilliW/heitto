@@ -168,6 +168,27 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
   padding: 12px 18px; border-radius: 16px; background: var(--ink); color: #fff; font-weight: 700;
   box-shadow: 0 8px 24px rgba(10, 30, 70, 0.3);
 }
+.btn.wide { width: 100%; margin-top: 10px; }
+.world { margin-top: 18px; }
+.world h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font: 600 19px var(--display); }
+.world h3 span { margin-left: auto; font: 600 15px var(--display); color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.tile {
+  position: relative; aspect-ratio: 1 / 0.86; border-radius: 14px; border: 2px solid var(--line); background: #fff;
+  font: 600 20px var(--display); color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.tile i { position: absolute; right: 6px; top: 3px; font: normal 700 13px var(--body); }
+.tile.done { background: #e6f5ec; border-color: #a7d9bb; color: var(--good); }
+.tile.next { border-color: var(--accent); background: #fff4ec; }
+.tile.locked { background: var(--soft); border-color: transparent; color: #8d9bb0; }
+.lvbox { margin: 12px 0 0; padding: 12px 14px; border-radius: 16px; background: var(--soft); }
+.lvbox.ok { background: #e6f5ec; }
+.lvbox b { font: 600 22px/1.15 var(--display); }
+.lvbox.ok b { color: var(--good); }
+.lvbox p { margin: 4px 0 0; font-weight: 600; }
+.checks { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.checks li { padding: 5px 10px; border-radius: 12px; background: #fff; font-weight: 700; font-size: 14.5px; color: var(--muted); }
+.checks li.ok { background: var(--good); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .chips li { animation: none; } }
 </style>
 </head>
@@ -198,6 +219,7 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
   <p class="lead" id="t-lead"></p>
   <div class="stats" id="menu-stats"></div>
   <button class="btn primary" id="b-throw">Heitä puhelinta</button>
+  <button class="btn wide" id="b-levels">Kentät</button>
   <div class="row">
     <button class="btn" id="b-practice">Harjoitus</button>
     <button class="btn" id="b-tricks">Temput</button>
@@ -218,6 +240,7 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
 
 <section class="sheet" id="result" hidden>
   <div class="top"><span class="kind" id="res-kind">Heitto</span><span class="badge" id="res-record" hidden>Uusi ennätys!</span></div>
+  <div class="lvbox" id="res-level" hidden><b id="res-lv-state"></b><p id="res-lv-goal"></p><ul class="checks" id="res-lv-checks"></ul></div>
   <div class="hline"><b class="big" id="res-height">0,00 m</b><span class="air" id="res-air"></span></div>
   <p class="sub" id="res-sub"></p>
   <ul class="chips" id="res-tricks"></ul>
@@ -226,6 +249,7 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
     <div><span id="t-res-mult">Kerroin</span><b id="res-mult">× 1,00</b></div>
     <div class="tot"><span id="t-res-score">Pisteet</span><b id="res-score">0</b></div>
   </div>
+  <button class="btn primary" id="b-next" hidden style="margin-top:14px">Seuraava kenttä</button>
   <div class="row">
     <button class="btn" id="b-again">Uudestaan</button>
     <button class="btn" id="b-replay">Uusinta</button>
@@ -244,6 +268,20 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
   </div>
   <p class="lead" id="t-tricks-intro"></p>
   <ul class="list" id="tricks-list"></ul>
+</section>
+
+<section class="sheet" id="levels" hidden>
+  <div class="top">
+    <button class="icon" id="b-levels-back" aria-label="Takaisin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <h2 id="t-levels-title">Kentät</h2>
+    <b class="count" id="levels-count"></b>
+  </div>
+  <p class="lead" id="t-levels-intro"></p>
+  <button class="btn primary" id="b-lv-continue"></button>
+  <p class="note" id="lv-next-goal"></p>
+  <div id="levels-list"></div>
 </section>
 
 <section class="sheet" id="sensors" hidden>
@@ -647,6 +685,90 @@ function judge(f) {
   return { tricks: out, mult: 1 + out.reduce((s, t) => s + t.bonus, 0) };
 }
 
+// ---------- Levels ----------
+// Passed only with real throws. Conditions of one throw: t tricks [id, at least n] (hyrrä counts halves, so 2 = Hyrrä 360),
+// h height at least (m), w height window [lo, hi] (m), m multiplier at least, s points at least; none = any caught throw.
+// seq is a streak of consecutive throws: set (each item once, in any order), order (the items in this order),
+// same (n throws whose heights differ by less than tol), distinct (n throws, each with a different main trick).
+// A drop or a lost flight breaks a streak. Ten worlds of ten levels, harder and harder.
+const LEVELS = [
+  // 1 First flight: height
+  {}, { h: 0.25 }, { h: 0.4 }, { t: [['pehmea']] }, { h: 0.6 }, { w: [0.3, 0.4] }, { h: 0.8 }, { t: [['pehmea']], h: 0.6 }, { w: [0.5, 0.6] }, { h: 1 },
+  // 2 Spinner
+  { t: [['hyrra', 1]] }, { t: [['hyrra', 2]] }, { t: [['hyrra', 2]], h: 0.5 }, { t: [['hyrra', 2], ['pehmea']] }, { t: [['hyrra', 3]] },
+  { t: [['hyrra', 2]], w: [0.4, 0.5] }, { t: [['hyrra', 4]] }, { t: [['hyrra', 2], ['telemark']] }, { t: [['hyrra', 4], ['pehmea']] }, { t: [['hyrra', 6]] },
+  // 3 Barrel roll
+  { t: [['tynnyri']] }, { t: [['tynnyri']], h: 0.6 }, { t: [['tynnyri'], ['pehmea']] }, { t: [['tynnyri'], ['telemark']] }, { t: [['tynnyri', 2]] },
+  { t: [['tynnyri']], w: [0.5, 0.6] }, { t: [['tynnyri', 2], ['pehmea']] }, { t: [['tynnyri', 2], ['telemark']] }, { t: [['tynnyri', 3]] }, { t: [['tynnyri', 3], ['telemark']] },
+  // 4 Elevator: straight up and down
+  { t: [['hissi']] }, { t: [['hissi']], h: 0.5 }, { t: [['hissi'], ['pehmea']] }, { t: [['hissi']], w: [0.4, 0.5] }, { t: [['hissi']], h: 0.7 },
+  { t: [['hissi'], ['pehmea']], h: 0.7 }, { t: [['hissi']], w: [0.6, 0.65] }, { t: [['hissi']], h: 0.9 }, { t: [['hissi'], ['pehmea']], h: 0.9 }, { t: [['hissi']], h: 1.2 },
+  // 5 Flip
+  { t: [['voltti']] }, { t: [['mailavoltti']] }, { t: [['voltti']], h: 0.7 }, { t: [['voltti'], ['pehmea']] }, { t: [['puhdasvoltti']] },
+  { t: [['voltti', 2]] }, { t: [['mailavoltti'], ['pehmea']] }, { t: [['puhdasvoltti']], h: 0.7 }, { t: [['voltti', 2], ['pehmea']] }, { t: [['voltti', 3]] },
+  // 6 Two axes
+  { t: [['varial']] }, { t: [['korkkiruuvi']] }, { t: [['tuulimylly']] }, { t: [['varial'], ['pehmea']] }, { t: [['korkkiruuvi']], h: 0.8 },
+  { t: [['tuulimylly'], ['telemark']] }, { t: [['varial', 2]] }, { t: [['korkkiruuvi', 2]] }, { t: [['tuulimylly', 2]] },
+  { seq: { kind: 'set', items: [{ t: [['varial']] }, { t: [['korkkiruuvi']] }, { t: [['tuulimylly']] }] } },
+  // 7 Washing machine and turbo
+  { t: [['pesukone']] }, { t: [['turbo']] }, { t: [['pesukone'], ['pehmea']] }, { t: [['hyrra', 4], ['turbo']] }, { t: [['pesukone', 2]] },
+  { t: [['tynnyri', 2], ['turbo']] }, { t: [['pesukone'], ['telemark']] }, { t: [['voltti'], ['turbo']] }, { t: [['pesukone', 3]] }, { t: [['pesukone', 3], ['pehmea']] },
+  // 8 Precision
+  { t: [['hyrra', 2]], w: [0.6, 0.65] }, { t: [['tynnyri']], w: [0.7, 0.75] }, { t: [['voltti']], w: [0.8, 0.85] }, { t: [['hissi']], w: [0.48, 0.52] },
+  { t: [['hyrra', 4]], w: [0.9, 0.95] }, { t: [['varial']], w: [0.75, 0.8] }, { t: [['mailavoltti']], w: [1, 1.05] }, { t: [['puhdasvoltti']], w: [0.8, 0.85] },
+  { seq: { kind: 'same', n: 2, tol: 0.03 } },
+  { seq: { kind: 'order', items: [{ w: [0.37, 0.43] }, { w: [0.57, 0.63] }, { w: [0.77, 0.83] }] } },
+  // 9 Triples
+  { t: [['hyrra', 2], ['telemark'], ['pehmea']] }, { t: [['tynnyri'], ['telemark'], ['turbo']] }, { t: [['puhdasvoltti'], ['pehmea']], h: 1 },
+  { t: [['tynnyri', 2], ['turbo'], ['pehmea']] }, { t: [['mailavoltti'], ['turbo'], ['pehmea']] }, { t: [['varial', 2], ['telemark']] },
+  { t: [['pesukone', 2], ['turbo'], ['pehmea']] }, { t: [['voltti', 2], ['puhdasvoltti'], ['pehmea']] }, { m: 4 }, { m: 5 },
+  // 10 Legend
+  { t: [['pehmea']], h: 1.2 }, { t: [['hyrra', 8]] }, { t: [['voltti', 3], ['pehmea']] }, { t: [['voltti', 3], ['puhdasvoltti']] }, { t: [['pesukone', 3], ['telemark']] },
+  { t: [['hissi'], ['pehmea']], h: 1.2 }, { seq: { kind: 'distinct', n: 5 } }, { t: [['voltti', 2], ['puhdasvoltti']], w: [1, 1.05] }, { s: 5000 },
+  { t: [['voltti', 3], ['puhdasvoltti'], ['pehmea']], h: 1.2, master: true },
+];
+const MAIN_TRICKS = ['voltti', 'tynnyri', 'hyrra', 'korkkiruuvi', 'tuulimylly', 'varial', 'pesukone', 'hissi'];
+
+// One throw against the conditions of one throw: every part, and whether all of them were met.
+function levelParts(c, res) {
+  const parts = [];
+  for (const [id, n] of c.t || []) parts.push({ k: 't', id, n: n || 1, ok: res.tricks.some(x => x.id === id && x.n >= (n || 1)) });
+  if (c.h != null) parts.push({ k: 'h', v: c.h, ok: res.h >= c.h });
+  if (c.w) parts.push({ k: 'w', v: c.w, ok: res.h >= c.w[0] && res.h <= c.w[1] });
+  if (c.m != null) parts.push({ k: 'm', v: c.m, ok: res.mult >= c.m - 1e-9 });
+  if (c.s != null) parts.push({ k: 's', v: c.s, ok: res.score >= c.s });
+  return { ok: parts.every(p => p.ok), parts };
+}
+// A caught throw in a level. run keeps the streak between throws ({} at the start). Returns done, and the parts of a
+// one-throw level or the streak's progress k/n.
+function levelStep(L, run, res) {
+  const q = L.seq;
+  if (!q) { const r = levelParts(L, res); return { done: r.ok, parts: r.parts }; }
+  const fits = c => levelParts(c, res).ok;
+  let k, n;
+  if (q.kind === 'order') {
+    n = q.items.length; const at = run.k || 0;
+    k = run.k = fits(q.items[at]) ? at + 1 : fits(q.items[0]) ? 1 : 0;
+  } else if (q.kind === 'set') {
+    n = q.items.length; let used = run.used || [];
+    let i = q.items.findIndex((c, j) => !used.includes(j) && fits(c));
+    if (i < 0) { used = []; i = q.items.findIndex(fits); }
+    if (i >= 0) used = used.concat(i);
+    run.used = used; k = used.length;
+  } else if (q.kind === 'same') {
+    n = q.n; const hs = run.hs = (run.hs || []).concat(res.h).slice(-n);
+    k = 1;
+    while (k < hs.length) { const tail = hs.slice(-(k + 1)); if (Math.max(...tail) - Math.min(...tail) < q.tol) k++; else break; }
+  } else {
+    n = q.n; let list = run.list || [];
+    const main = res.tricks.find(x => MAIN_TRICKS.includes(x.id));
+    if (!main) list = [];
+    else { const j = list.indexOf(main.id); if (j >= 0) list = list.slice(j + 1); list = list.concat(main.id); }
+    run.list = list; k = list.length;
+  }
+  return { done: k >= n, k, n };
+}
+
 // ---------- Simulated throw ----------
 // A phone (a 75 × 155 × 9 mm slab) pushed up by a hand, flying free (Euler's equations, so a flip about x turns over by
 // itself as a real one does) and caught. Gives the sensor samples a real throw would give: the practice mode throws
@@ -762,6 +884,18 @@ const STRINGS = {
     toPractice: 'Harjoitukseen',
     drop: 'Se oli pudotus. Heitä puhelin ylöspäin!', lost: 'Lento kesti liian kauan, joten heittoa ei laskettu.',
     reject: 'Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.',
+    levels: 'Kentät', levelsBtn: (d, n) => `Kentät · ${d}/${n}`, levelN: n => `Kenttä ${n}`,
+    levelsIntro: 'Kenttä läpäistään oikealla heitolla, joka täyttää kentän ehdot. Harjoitusheitot eivät käy. Kolme seuraavaa läpäisemätöntä kenttää on aina auki, joten hankalan kentän voi jättää myöhemmäksi.',
+    worlds: ['Ensilento', 'Hyrrä', 'Tynnyri', 'Hissi', 'Voltti', 'Kaksi akselia', 'Pesukone ja turbo', 'Tarkkuus', 'Kolmoset', 'Legenda'],
+    lvContinue: n => `Jatka: kenttä ${n}`, lvAllDone: 'Kaikki kentät läpäisty!', lvLocked: 'Kenttä aukeaa, kun läpäiset aiempia kenttiä.',
+    lvPassed: 'Läpäisty!', lvNotYet: 'Ei vielä', lvBefore: 'Läpäisty jo aiemmin', lvNext: 'Seuraava kenttä', lvStreak: (k, n) => `Putki ${k}/${n}`,
+    lvTile: (n, st) => `Kenttä ${n}${st === 'done' ? ', läpäisty' : st === 'locked' ? ', lukossa' : ''}`,
+    lvAny: 'Mikä tahansa kiinni otettu heitto', lvThrow: h => `Heitä vähintään ${h}`, lvAtLeast: h => `vähintään ${h}`, lvHeight: r => `korkeus ${r}`,
+    lvMult: m => `kerroin vähintään × ${m}`, lvScore: x => `${x} pistettä yhdellä heitolla`, and: 'ja', master: 'Mestariheitto',
+    lvSet: list => `${list} peräkkäisillä heitoilla, missä järjestyksessä tahansa`,
+    lvOrder: (list, tol) => `Heitot putkeen: ${list} (kukin ±${tol})`,
+    lvSame: (n, tol) => `${['', 'Yksi', 'Kaksi', 'Kolme', 'Neljä', 'Viisi'][n]} heittoa putkeen, joiden korkeusero on alle ${tol}`,
+    lvDistinct: n => `${['', 'Yksi', 'Kaksi', 'Kolme', 'Neljä', 'Viisi'][n]} heittoa putkeen, jokaisessa eri temppu`,
     practiceText: 'Pyyhkäise puhelinta ylös. Tartu ylä- tai alapäästä, niin tulee voltti, sivusta hyrrä. Vino pyyhkäisy pyörittää tynnyriä.',
     practiceWeak: 'Pyyhkäise reippaammin ylöspäin.',
     resReal: 'Heitto', resPractice: 'Harjoitus', record: 'Uusi ennätys!',
@@ -817,6 +951,18 @@ const STRINGS = {
     toPractice: 'To practice',
     drop: 'That was a drop. Throw the phone upward!', lost: 'The flight lasted too long, so the throw did not count.',
     reject: 'Not counted: the phone did not seem to leave your hand.',
+    levels: 'Levels', levelsBtn: (d, n) => `Levels · ${d}/${n}`, levelN: n => `Level ${n}`,
+    levelsIntro: 'A level is passed with a real throw that meets its goal. Practice throws do not count. The next three unpassed levels are always open, so a hard one can wait.',
+    worlds: ['First flight', 'Spinner', 'Barrel roll', 'Elevator', 'Flip', 'Two axes', 'Washing machine and turbo', 'Precision', 'Triples', 'Legend'],
+    lvContinue: n => `Continue: level ${n}`, lvAllDone: 'All levels passed!', lvLocked: 'This level opens when you pass earlier levels.',
+    lvPassed: 'Passed!', lvNotYet: 'Not yet', lvBefore: 'Passed before', lvNext: 'Next level', lvStreak: (k, n) => `Streak ${k}/${n}`,
+    lvTile: (n, st) => `Level ${n}${st === 'done' ? ', passed' : st === 'locked' ? ', locked' : ''}`,
+    lvAny: 'Any caught throw', lvThrow: h => `Throw at least ${h}`, lvAtLeast: h => `at least ${h}`, lvHeight: r => `height ${r}`,
+    lvMult: m => `multiplier at least × ${m}`, lvScore: x => `${x} points in one throw`, and: 'and', master: 'Master throw',
+    lvSet: list => `${list} on consecutive throws, in any order`,
+    lvOrder: (list, tol) => `Throws in a row: ${list} (each ±${tol})`,
+    lvSame: (n, tol) => `${['', 'One', 'Two', 'Three', 'Four', 'Five'][n]} throws in a row less than ${tol} apart in height`,
+    lvDistinct: n => `${['', 'One', 'Two', 'Three', 'Four', 'Five'][n]} throws in a row, each with a different trick`,
     practiceText: 'Swipe the phone up. Grab the top or bottom end for a flip, a side for a spinner. A slanted swipe makes a barrel roll.',
     practiceWeak: 'Swipe upward a bit faster.',
     resReal: 'Throw', resPractice: 'Practice', record: 'New record!',
@@ -872,14 +1018,63 @@ const fmtBonus = b => '+' + nf(b, Number.isInteger(b * 2) ? 1 : 2);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const trickName = t => T().trick[t.id].n(t.n || 1);
 
+// ---------- Level texts ----------
+const upFirst = x => x.charAt(0).toUpperCase() + x.slice(1), lowFirst = x => x.charAt(0).toLowerCase() + x.slice(1);
+const cm = h => Math.round(h * 100);
+// numbers in the language of the texts (S), not of the page
+const nfS = (x, d, S) => new Intl.NumberFormat(S === STRINGS.en ? 'en-GB' : 'fi-FI', { minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+function goalH(h, S) {
+  if (h < 1) return `${cm(h)} cm`;
+  return `${nfS(h, Number.isInteger(h) ? 0 : Number.isInteger(Math.round(h * 100) / 10) ? 1 : 2, S)} m`;
+}
+const goalRange = (w, S) => w[1] < 1 ? `${cm(w[0])}–${cm(w[1])} cm` : `${nfS(w[0], 2, S)}–${nfS(w[1], 2, S)} m`;
+const andList = (xs, S) => xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${S.and} ${xs[xs.length - 1]}`;
+// one part of a goal as text; alone: written as a goal of its own (capitalised, "Throw at least …")
+function partText(p, S, alone) {
+  const x = p.k === 't' ? S.trick[p.id].n(p.n)
+    : p.k === 'h' ? (alone ? S.lvThrow(goalH(p.v, S)) : S.lvAtLeast(goalH(p.v, S)))
+    : p.k === 'w' ? S.lvHeight(goalRange(p.v, S))
+    : p.k === 'm' ? S.lvMult(nfS(p.v, 0, S)) : S.lvScore(nfS(p.v, 0, S));
+  return alone ? upFirst(x) : x;
+}
+// the goal of one throw: tricks joined with +, then the other conditions
+function throwGoal(c, S) {
+  const parts = levelParts(c, { tricks: [], h: 0, mult: 0, score: 0 }).parts;
+  if (!parts.length) return S.lvAny;
+  const tr = parts.filter(p => p.k === 't').map((p, i) => i ? lowFirst(S.trick[p.id].n(p.n)) : S.trick[p.id].n(p.n));
+  const rest = parts.filter(p => p.k !== 't');
+  if (!tr.length && rest.length === 1) return partText(rest[0], S, true);
+  return upFirst([tr.join(' + '), ...rest.map(p => partText(p, S, false))].filter(Boolean).join(', '));
+}
+function levelGoal(n, S) {
+  S = S || T();
+  const L = LEVELS[n - 1], q = L.seq;
+  let g;
+  if (!q) g = throwGoal(L, S);
+  else if (q.kind === 'set') g = S.lvSet(andList(q.items.map((c, i) => i ? lowFirst(throwGoal(c, S)) : throwGoal(c, S)), S));
+  else if (q.kind === 'order') g = S.lvOrder(andList(q.items.map(c => cm((c.w[0] + c.w[1]) / 2)), S) + ' cm', `${cm((q.items[0].w[1] - q.items[0].w[0]) / 2)} cm`);
+  else if (q.kind === 'same') g = S.lvSame(q.n, `${cm(q.tol)} cm`);
+  else g = S.lvDistinct(q.n);
+  return L.master ? `${S.master}: ${lowFirst(g)}` : g;
+}
+
 // ---------- Saved progress ----------
 const blankRec = () => ({ score: 0, h: 0, mult: 0, n: 0 });
-let save = { rec: { real: blankRec(), practice: blankRec() }, got: {}, safety: false, sound: true };
+let save = { rec: { real: blankRec(), practice: blankRec() }, got: {}, safety: false, sound: true, levels: {} };
 try {
   const s = JSON.parse(localStorage.getItem(SAVE_KEY));
   if (s && s.rec) save = Object.assign(save, s, { rec: { real: Object.assign(blankRec(), s.rec.real), practice: Object.assign(blankRec(), s.rec.practice) } });
 } catch (e) {}
+if (!save.levels || typeof save.levels !== 'object') save.levels = {};
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+// The next three unpassed levels are always open, so one hard level never blocks the rest.
+function levelOpen(n) { let miss = 0; for (let i = 1; i < n; i++) if (!save.levels[i]) miss++; return miss < 3; }
+const levelsDone = () => LEVELS.filter((L, i) => save.levels[i + 1]).length;
+function nextLevel(after) {
+  for (let i = (after || 0) + 1; i <= LEVELS.length; i++) if (!save.levels[i] && levelOpen(i)) return i;
+  for (let i = 1; i <= LEVELS.length; i++) if (!save.levels[i] && levelOpen(i)) return i;
+  return 0;
+}
 function record(kind, res) {
   const r = save.rec[kind], first = r.n === 0;
   const newScore = res.score > r.score, newH = res.h > r.h;
@@ -1206,7 +1401,7 @@ function drawShadow(x, ground, size, height) {
 }
 
 // ---------- View ----------
-const view = { mode: 'menu', anim: null, disp: null, ground: 0, vm: 1.5, lastT: 0, practice: 'ready', drag: null };
+const view = { mode: 'menu', anim: null, disp: null, ground: 0, vm: 1.5, lastT: 0, practice: 'ready', drag: null, level: 0, run: {} };
 const realHero = { mode: 'ready', res: null, flightAt: 0, noSensor: false };
 function freeArea() {
   const hud = $('hud'), top = hud.hidden ? 0 : hud.getBoundingClientRect().bottom;
@@ -1230,7 +1425,7 @@ function frame(ms) {
   view.lastT = now;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const fa = freeArea(), mode = view.mode;
-  const hero = mode === 'menu' || mode === 'tricks' || mode === 'safety' || mode === 'sensors';
+  const hero = mode === 'menu' || mode === 'tricks' || mode === 'safety' || mode === 'sensors' || mode === 'levels';
   const a = view.anim;
   let pose = null;
   if (a) pose = animPose(a, now);
@@ -1300,7 +1495,7 @@ function frame(ms) {
 }
 
 // ---------- Screens ----------
-const SHEETS = ['menu', 'safety', 'result', 'tricks', 'sensors'];
+const SHEETS = ['menu', 'safety', 'result', 'tricks', 'sensors', 'levels'];
 function show(id) { for (const s of SHEETS) $(s).hidden = s !== id; }
 let toastTimer = 0;
 function toast(text, ms) {
@@ -1324,6 +1519,7 @@ function setHud(points, h, air) {
 
 function goMenu() {
   armed = false; det.reset(); sfx.flyStop(); screenAwake(false);
+  view.level = 0;
   view.mode = 'menu'; view.anim = null; view.drag = null;
   $('hud').hidden = true; setStatus(null);
   renderMenu(); show('menu');
@@ -1335,9 +1531,45 @@ function renderMenu() {
     [T().statScore, r.n ? nf(r.score, 0) : '–'],
     [T().statTricks, `${got}/${TRICKS.length}`],
   ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  $('b-levels').textContent = T().levelsBtn(levelsDone(), LEVELS.length);
 }
 
-async function goReal() {
+function goLevels() {
+  armed = false; det.reset(); sfx.flyStop(); screenAwake(false);
+  view.mode = 'levels'; view.anim = null; view.level = 0;
+  $('hud').hidden = true; setStatus(null);
+  renderLevels(); show('levels');
+}
+function renderLevels() {
+  const S = T(), next = nextLevel(0);
+  $('levels-count').textContent = `${levelsDone()}/${LEVELS.length}`;
+  $('b-lv-continue').hidden = !next;
+  $('b-lv-continue').textContent = next ? S.lvContinue(next) : '';
+  $('lv-next-goal').textContent = next ? levelGoal(next) : S.lvAllDone;
+  let html = '';
+  for (let w = 0; w < LEVELS.length / 10; w++) {
+    let tiles = '', done = 0;
+    for (let n = w * 10 + 1; n <= w * 10 + 10; n++) {
+      const st = save.levels[n] ? 'done' : !levelOpen(n) ? 'locked' : n === next ? 'next' : 'open';
+      if (st === 'done') done++;
+      const mark = st === 'done' ? '✓' : st === 'locked' ? '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M7 10V8a5 5 0 0 1 10 0v2h1v11H6V10h1zm2 0h6V8a3 3 0 0 0-6 0v2z"/></svg>' : '';
+      tiles += `<button class="tile ${st}" data-n="${n}" aria-label="${esc(S.lvTile(n, st))}">${n}${mark ? `<i aria-hidden="true">${mark}</i>` : ''}</button>`;
+    }
+    html += `<div class="world"><h3>${w + 1} · ${esc(S.worlds[w])}<span>${done}/10</span></h3><div class="tiles">${tiles}</div></div>`;
+  }
+  $('levels-list').innerHTML = html;
+}
+// the ready screen of real throwing: the level and its goal, or the plain instructions
+function readyStatus() {
+  if (view.level) {
+    const L = LEVELS[view.level - 1];
+    const streak = L.seq ? ` · ${T().lvStreak(view.run.prog || 0, L.seq.n || L.seq.items.length)}` : '';
+    setStatus(T().levelN(view.level), levelGoal(view.level) + streak, { pill: true });
+  } else setStatus(T().readyBig, T().readyText, { pill: true });
+}
+
+async function goReal(level) {
+  view.level = level || 0; view.run = {};
   const ok = await sensorsOn();
   audio();
   if (!save.safety) { view.mode = 'safety'; show('safety'); return; }
@@ -1348,7 +1580,7 @@ async function goReal() {
   realHero.mode = 'ready'; realHero.noSensor = false;
   det.reset(); armed = true;
   screenAwake(true);
-  setStatus(T().readyBig, T().readyText, { pill: true });
+  readyStatus();
   const started = sensor.count;
   setTimeout(() => {
     if (view.mode !== 'real' || sensor.count > started || sensor.count > 0) return;
@@ -1367,13 +1599,20 @@ function onDetect(type, data) {
     sfx.flyStop(); sfx.catch(); buzz(40);
     realHero.mode = 'result'; realHero.res = data;
     const rec = record('real', data);
+    let lv = null;
+    if (view.level) {
+      const L = LEVELS[view.level - 1], out = levelStep(L, view.run, data);
+      lv = Object.assign({ level: view.level, before: !!save.levels[view.level] }, out);
+      if (out.done) { save.levels[view.level] = 1; store(); view.run = {}; } else if (L.seq) view.run.prog = out.k;
+    }
     setStatus(null);
-    showResult(data, 'real', rec);
+    showResult(data, 'real', rec, lv);
     startAnim(data, 0.6, 0, null);
   } else if (type === 'drop' || type === 'lost' || type === 'reject' || type === 'cancel') {
     sfx.flyStop();
+    if (view.level && (type === 'drop' || type === 'lost')) view.run = {};   // a drop breaks a streak
     realHero.mode = realHero.res ? 'result' : 'ready';
-    if (realHero.res) { show('result'); setStatus(null); } else setStatus(T().readyBig, T().readyText, { pill: true });
+    if (realHero.res) { show('result'); setStatus(null); } else readyStatus();
     if (type !== 'cancel') toast(type === 'drop' ? T().drop : type === 'lost' ? T().lost : T().reject);   // a wobble passes quietly
   }
 }
@@ -1383,6 +1622,7 @@ function startAnim(res, speed, drift, from) {
 
 function goPractice() {
   armed = false; det.reset(); sfx.flyStop(); screenAwake(false);
+  view.level = 0;   // practice throws never pass levels
   audio();
   view.mode = 'practice'; view.practice = 'ready'; view.anim = null; view.drag = null;
   show(null); $('hud').hidden = false;
@@ -1412,9 +1652,26 @@ function throwPractice(up, side, gu, gv) {
   };
 }
 
-function showResult(res, kind, rec) {
+function showResult(res, kind, rec, lv) {
   const S = T();
-  $('res-kind').textContent = kind === 'real' ? S.resReal : S.resPractice;
+  $('res-kind').textContent = lv ? S.levelN(lv.level) : kind === 'real' ? S.resReal : S.resPractice;
+  $('res-level').hidden = !lv;
+  $('b-next').hidden = true;
+  if (lv) {
+    $('res-level').classList.toggle('ok', lv.done);
+    $('res-lv-state').textContent = lv.done ? S.lvPassed : lv.before ? S.lvBefore : S.lvNotYet;
+    // a one-throw goal shows as its parts, each met or not; a streak as its goal and progress
+    const parts = lv.parts || [];
+    $('res-lv-goal').textContent = parts.length ? '' : levelGoal(lv.level);
+    $('res-lv-goal').hidden = !!parts.length;
+    $('res-lv-checks').innerHTML = parts.length
+      ? parts.map(p => `<li class="${p.ok ? 'ok' : ''}">${p.ok ? '✓' : '✗'} ${esc(upFirst(partText(p, S, false)))}</li>`).join('')
+      : lv.k != null ? `<li class="${lv.done ? 'ok' : ''}">${esc(S.lvStreak(lv.k, lv.n))}</li>` : '';
+    const next = lv.done || lv.before ? nextLevel(lv.level) : 0;
+    if (next) { $('b-next').hidden = false; $('b-next').textContent = `${S.lvNext} · ${next}`; $('b-next').dataset.n = next; }
+    if (lv.done) { if (!rec.isRecord) sfx.record(); buzz([60, 60, 120]); }
+  }
+  $('b-res-menu').textContent = lv ? S.levels : S.home;
   $('res-record').textContent = S.record; $('res-record').hidden = !rec.isRecord;
   $('res-height').textContent = fmtH(res.h);
   $('res-air').textContent = S.air(nf(res.T, 2));
@@ -1548,6 +1805,8 @@ function applyLang() {
   $('t-tricks-title').textContent = S.tricks; $('t-tricks-intro').textContent = S.tricksIntro; $('b-tricks-back').setAttribute('aria-label', S.back);
   $('t-sensors-title').textContent = S.sensors; $('t-sensors-hint').textContent = S.sensorsHint; $('b-sensors-back').setAttribute('aria-label', S.back);
   $('b-reset-pose').textContent = S.resetPose; $('b-st-practice').textContent = S.toPractice;
+  $('t-levels-title').textContent = S.levels; $('t-levels-intro').textContent = S.levelsIntro; $('b-levels-back').setAttribute('aria-label', S.back);
+  if (view.mode === 'levels') renderLevels();
   renderMenu();
 }
 $('b-lang').addEventListener('click', () => {
@@ -1555,23 +1814,32 @@ $('b-lang').addEventListener('click', () => {
   try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
   applyLang();
 });
-$('b-throw').addEventListener('click', goReal);
+$('b-throw').addEventListener('click', () => goReal(0));
+$('b-levels').addEventListener('click', goLevels);
+$('b-levels-back').addEventListener('click', goMenu);
+$('b-lv-continue').addEventListener('click', () => { const n = nextLevel(0); if (n) goReal(n); });
+$('levels-list').addEventListener('click', e => {
+  const b = e.target.closest('.tile'); if (!b) return;
+  const n = +b.dataset.n;
+  if (save.levels[n] || levelOpen(n)) goReal(n); else toast(T().lvLocked);
+});
+$('b-next').addEventListener('click', () => goReal(+$('b-next').dataset.n));
 $('b-practice').addEventListener('click', goPractice);
 $('b-st-practice').addEventListener('click', goPractice);
 $('b-tricks').addEventListener('click', goTricks);
 $('b-sensors').addEventListener('click', goSensors);
-$('b-home').addEventListener('click', goMenu);
+$('b-home').addEventListener('click', () => { if (view.level) goLevels(); else goMenu(); });
 $('b-tricks-back').addEventListener('click', goMenu);
 $('b-sensors-back').addEventListener('click', goMenu);
 $('b-safety').addEventListener('click', () => { view.mode = 'safety'; show('safety'); });
 $('b-safety-back').addEventListener('click', goMenu);
-$('b-safety-ok').addEventListener('click', () => { save.safety = true; store(); goReal(); });
+$('b-safety-ok').addEventListener('click', () => { save.safety = true; store(); goReal(view.level); });
 $('b-sound').addEventListener('click', () => {
   save.sound = !save.sound; store();
   if (!save.sound) sfx.flyStop();
   $('b-sound').textContent = save.sound ? T().soundOn : T().soundOff;
 });
-$('b-res-menu').addEventListener('click', goMenu);
+$('b-res-menu').addEventListener('click', () => { if (view.level) goLevels(); else goMenu(); });
 $('b-replay').addEventListener('click', () => {
   const lr = view.lastResult; if (!lr) return;
   startAnim(lr.res, lr.kind === 'real' ? 0.6 : 1, view.anim ? view.anim.drift : 0, null);
@@ -1585,10 +1853,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.f
 
 // Android back button inside the Capacitor app: back to the menu, or close the app from the menu
 const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-if (capApp && capApp.addListener) capApp.addListener('backButton', () => { if (view.mode === 'menu') capApp.exitApp(); else goMenu(); });
+if (capApp && capApp.addListener) capApp.addListener('backButton', () => { if (view.mode === 'menu') capApp.exitApp(); else if (view.level) goLevels(); else goMenu(); });
 
 // for tools/testi.mjs: the detector, the simulator and the trick judge
-window.HEITTO = { DET, TRICKS, simulate, detectAll, judge, makeDetector };
+window.HEITTO = { DET, TRICKS, simulate, detectAll, judge, makeDetector, LEVELS, levelStep, levelGoal, STRINGS };
 
 function start(data) {
   applyLang();

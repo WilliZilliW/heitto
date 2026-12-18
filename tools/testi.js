@@ -134,6 +134,46 @@ window.heittoTesti = function () {
   // short tosses with a very fast spin: whatever the verdict, each flight ends
   for (const v0 of [1, 1.5, 2]) for (const seed of [2, 3]) detect(H.simulate({ v0, w0: [30, 0, 0], r: [0.03, 0.05, 0.004], seed }).samples);
   check(openFlights === 0, 'jokainen lento päättyy', `${openFlights} kesken jäänyttä: ${openExample}`);
+  // 10. levels: every goal can be met, a weak throw does not meet it, streaks break, texts are whole
+  {
+    const L = H.LEVELS, MAIN = ['voltti', 'tynnyri', 'hyrra', 'korkkiruuvi', 'tuulimylly', 'varial', 'pesukone', 'hissi'];
+    check(L.length === 100, '100 kenttää', L.length);
+    const ideal = c => ({
+      h: c.w ? (c.w[0] + c.w[1]) / 2 : c.h != null ? c.h + 0.01 : 0.5,
+      tricks: (c.t || []).map(([id, n]) => ({ id, n: n || 1 })), mult: c.m || 1, score: c.s || 500,
+    });
+    const weak = { h: 0.1, tricks: [], mult: 1, score: 100 };
+    const ideals = lv => !lv.seq ? [ideal(lv)] : lv.seq.items ? lv.seq.items.map(ideal)
+      : lv.seq.kind === 'same' ? Array.from({ length: lv.seq.n }, () => ideal({ h: 0.6 }))
+      : MAIN.slice(0, lv.seq.n).map(id => ideal({ t: [[id]] }));
+    L.forEach((lv, i) => {
+      const run = {}, list = ideals(lv);
+      const outs = list.map(r => H.levelStep(lv, run, r));
+      check(outs[outs.length - 1].done && outs.slice(0, -1).every(o => !o.done), `kenttä ${i + 1} onnistuu`, JSON.stringify(outs));
+      if (i > 0) check(!H.levelStep(lv, {}, weak).done, `kenttä ${i + 1}: heikko heitto ei riitä`, '');
+      for (const lang of ['fi', 'en']) {
+        const g = H.levelGoal(i + 1, H.STRINGS[lang]);
+        check(g && !/undefined|NaN|\[object/.test(g), `kenttä ${i + 1} teksti ${lang}`, g);
+      }
+    });
+    // a miss in the middle of a streak starts it over
+    const order = L[79], run = {}, it = order.seq.items.map(ideal);
+    const o = [it[0], it[1], weak, it[2]].map(r => H.levelStep(order, run, r));
+    check(!o.some(x => x.done) && o[3].k === 0, 'putki katkeaa', JSON.stringify(o));
+    const run2 = {};
+    const o2 = [it[0], it[1], it[2]].map(r => H.levelStep(order, run2, r));
+    check(o2[2].done, 'putki uudestaan', JSON.stringify(o2));
+    const dist = L[96], run3 = {};
+    const d = ['voltti', 'tynnyri', 'voltti', 'hyrra', 'varial', 'pesukone'].map(id => H.levelStep(dist, run3, ideal({ t: [[id]] })));
+    check(!d[4].done && d[5].done, 'eri temput putkeen', JSON.stringify(d.map(x => x.k)));
+    // real simulated throws pass the first levels of the trick worlds
+    const sim = (o, n) => { const t = throwOf(detect(H.simulate(o).samples)); return t.length === 1 && H.levelStep(L[n - 1], {}, t[0]).done; };
+    check(sim({ v0: 3, w0: [0, 0, 13], seed: 4 }, 12), 'simuloitu hyrrä 360 läpäisee kentän 12', '');
+    check(sim({ v0: 3.5, w0: [0, 10, 0], seed: 4 }, 21), 'simuloitu tynnyri läpäisee kentän 21', '');
+    check(sim({ v0: 3, seed: 4 }, 31), 'simuloitu hissi läpäisee kentän 31', '');
+    check(sim({ v0: 3.5, w0: [12, 0.05, 0], seed: 4 }, 41), 'simuloitu voltti läpäisee kentän 41', '');
+    check(!sim({ v0: 2, seed: 4 }, 10), 'matala heitto ei läpäise kenttää 10', '');
+  }
   // 9. the trick judge on its own
   const J = f => H.judge(Object.assign({ gyro: true, h: 1, A: [0, 0, 0], total: 0, peak: 0, land: 0, soft: false }, f));
   const has = (r, id, n) => r.tricks.some(t => t.id === id && (n == null || t.n === n));
