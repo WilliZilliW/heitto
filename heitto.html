@@ -1,0 +1,1518 @@
+<title>Heitto</title>
+<meta name="claude:search" content="Heitto on peli, jossa puhelin heitetään ilmaan ja otetaan kiinni. Ilmassaoloaika mitataan kiihtyvyysanturilla ja muutetaan korkeudeksi, ja jokainen sentti tuo 10 pistettä. Voltit, tynnyrit, hyrrät ja muut kieppumiset tunnistetaan gyroskoopista temppukertoimiksi. Harjoitustilassa 3D-puhelinta sinkoillaan sormella sinistä taivasta ja korkeusviivainta vasten. Phone toss game with airtime, height and trick multipliers, in Finnish and English.">
+<meta name="theme-color" content="#3b8ee6">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@400;600;700&display=swap">
+<style>
+/* Layout: one full-screen canvas (a phone flying up into a daytime sky over a meadow, with a height ruler), a slim HUD
+   with points and height on top, bottom sheets for the menu and the results. One daytime world by design. */
+:root {
+  --sky: #3b8ee6;
+  --ink: #10213a;
+  --muted: #4b5d78;
+  --line: #d6e2f0;
+  --panel: #ffffff;
+  --soft: #eef5fc;
+  --accent: #ff7a2f;
+  --accent-deep: #c2410c;
+  --accent-ink: #1d1006;
+  --good: #13703f;
+  --display: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+[hidden] { display: none !important; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+html { overflow: hidden; overscroll-behavior: none; }
+body {
+  margin: 0; overflow: hidden; background: var(--sky); color: var(--ink);
+  font: 16px/1.5 var(--body);
+  touch-action: none; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #0b3d91; outline-offset: 2px; }
+
+.hud {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1;
+  display: flex; align-items: center; gap: 14px;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  color: #fff; pointer-events: none;
+}
+.hud > * { pointer-events: auto; }
+.icon {
+  flex: none; width: 44px; height: 44px; border: 0; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94); color: var(--ink);
+  display: grid; place-items: center; box-shadow: 0 2px 0 rgba(16, 33, 58, 0.18);
+}
+.icon svg { width: 22px; height: 22px; }
+.stat { display: flex; flex-direction: column; line-height: 1.05; padding: 6px 10px; border-radius: 14px; background: rgba(16, 45, 90, 0.3); text-shadow: 0 1px 2px rgba(10, 30, 70, 0.4); }
+.stat span { font-size: 13px; font-weight: 700; opacity: 0.95; }
+.stat b { font: 600 clamp(26px, 7vw, 34px)/1.05 var(--display); font-variant-numeric: tabular-nums; }
+.stat small { font-size: 13px; font-weight: 700; opacity: 0.95; font-variant-numeric: tabular-nums; }
+.stat.r { margin-left: auto; text-align: right; }
+
+.status {
+  position: fixed; left: 0; right: 0; z-index: 1;
+  top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
+  text-align: center; color: #fff; pointer-events: none;
+  text-shadow: 0 2px 4px rgba(10, 30, 70, 0.4);
+}
+.status b { font: 600 clamp(48px, 15vw, 88px)/1 var(--display); }
+.status p { margin: 0; max-width: 30em; padding: 6px 12px; border-radius: 14px; background: rgba(16, 45, 90, 0.38); font-size: 17px; font-weight: 700; }
+.status p:empty { display: none; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94); color: var(--ink); font-size: 14px; font-weight: 700; text-shadow: none;
+}
+.pill i { width: 9px; height: 9px; border-radius: 50%; background: #9aa9bd; }
+.pill.on i { background: #1fa463; }
+.status .btn { pointer-events: auto; text-shadow: none; }
+
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  width: 100%; max-width: 480px; max-height: 84%; margin: 0 auto;
+  overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
+  background: var(--panel); border-radius: 26px 26px 0 0;
+  padding: 20px max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  box-shadow: 0 -10px 40px rgba(10, 30, 70, 0.22);
+}
+@media (min-width: 760px) and (min-height: 640px) {
+  .sheet { bottom: 24px; border-radius: 26px; max-height: calc(100% - 110px); }
+}
+.top { display: flex; align-items: center; gap: 12px; }
+h1 { margin: 0; font: 600 52px/1.05 var(--display); letter-spacing: -0.5px; }
+h1 i { font-style: normal; color: var(--accent-deep); }
+h2 { margin: 0; font: 600 32px/1.05 var(--display); }
+.lead { margin: 8px 0 16px; color: var(--muted); font-size: 16.5px; }
+.lang {
+  margin-left: auto; min-width: 48px; height: 44px; border-radius: 14px;
+  border: 2px solid var(--line); background: #fff; font: 600 15px var(--display);
+}
+.count { margin-left: auto; font: 600 20px var(--display); color: var(--accent-deep); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px; }
+.stats div { background: var(--soft); border-radius: 16px; padding: 10px 12px; }
+.stats span { display: block; font-size: 13px; color: var(--muted); font-weight: 700; }
+.stats b { font: 600 21px/1.25 var(--display); font-variant-numeric: tabular-nums; }
+.btn {
+  min-height: 48px; padding: 10px 14px; border-radius: 16px; border: 2px solid var(--line);
+  background: #fff; font: 600 17px/1.1 var(--display); color: var(--ink);
+}
+.btn.primary {
+  width: 100%; min-height: 58px; background: var(--accent); border-color: var(--accent);
+  color: var(--accent-ink); font-size: 22px; box-shadow: 0 3px 0 #c9531a;
+}
+.btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #c9531a; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.row .btn { flex: 1 1 0; }
+.foot { margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.link {
+  background: none; border: 0; padding: 6px 0; min-height: 40px; color: #0b5ac2;
+  font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
+}
+
+.kind { font: 600 15px var(--display); color: var(--muted); }
+.badge { margin-left: auto; padding: 5px 12px; border-radius: 999px; background: #ffe1cc; color: #8a3507; font-weight: 700; font-size: 14px; }
+.hline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.big { font: 600 clamp(46px, 13vw, 62px)/1 var(--display); font-variant-numeric: tabular-nums; }
+.air { font: 600 20px var(--display); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sub { margin: 4px 0 0; color: var(--muted); font-weight: 600; }
+.chips { list-style: none; padding: 0; margin: 14px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chips li {
+  display: inline-flex; gap: 8px; align-items: baseline; padding: 8px 12px; border-radius: 14px;
+  background: var(--ink); color: #fff; font: 600 17px var(--display); animation: pop 0.35s both;
+}
+.chips li em { font-style: normal; color: #ffb27f; font-size: 15px; }
+.chips li.none { background: var(--soft); color: var(--muted); font: 600 15px var(--body); }
+@keyframes pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.calc { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.calc div { padding: 10px 12px; border-radius: 16px; background: var(--soft); }
+.calc span { display: block; font-size: 13px; font-weight: 700; color: var(--muted); }
+.calc b { font: 600 22px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.calc .tot { background: #ffe9db; }
+.calc .tot b { color: var(--accent-deep); font-size: 26px; }
+.note { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+
+.list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 14px; border-radius: 16px; background: var(--soft); }
+.list b { font: 600 19px/1.2 var(--display); }
+.list .bonus { font: 600 16px var(--display); color: var(--accent-deep); white-space: nowrap; }
+.list p { grid-column: 1 / -1; margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+.list .got { grid-column: 1 / -1; font-size: 14px; font-weight: 700; color: var(--good); }
+.list li.no .got { color: var(--muted); font-weight: 600; }
+.list li.yes { background: #e6f5ec; }
+
+.safe { margin: 12px 0 16px; padding-left: 1.2em; }
+.safe li { margin: 6px 0; }
+
+.meters { display: grid; gap: 8px; margin-top: 6px; }
+.mrow { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 5.2em; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+.mrow b { text-align: right; font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 12px; border-radius: 6px; background: var(--soft); overflow: hidden; }
+.bar i { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--accent); }
+.bar.one i { left: 0; }
+
+.toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 5;
+  transform: translateX(-50%); width: max-content; max-width: min(92vw, 440px);
+  padding: 12px 18px; border-radius: 16px; background: var(--ink); color: #fff; font-weight: 700;
+  box-shadow: 0 8px 24px rgba(10, 30, 70, 0.3);
+}
+@media (prefers-reduced-motion: reduce) { .chips li { animation: none; } }
+</style>
+
+<canvas id="scene" role="img" aria-label="Heitto"></canvas>
+
+<header class="hud" id="hud" hidden>
+  <button class="icon" id="b-home" aria-label="Valikko">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <div class="stat"><span id="t-points">Pisteet</span><b id="hud-points">0</b></div>
+  <div class="stat r"><span id="t-height">Korkeus</span><b id="hud-height">0,00 m</b><small id="hud-air"></small></div>
+</header>
+
+<div class="status" id="status" hidden>
+  <b id="st-big"></b>
+  <p id="st-text"></p>
+  <span class="pill" id="st-pill" hidden><i></i><span id="st-pill-text"></span></span>
+  <button class="btn" id="b-st-practice" hidden>Harjoitukseen</button>
+</div>
+
+<section class="sheet" id="menu">
+  <div class="top">
+    <h1>Heit<i>t</i>o</h1>
+    <button type="button" class="lang" id="b-lang" lang="en" aria-label="In English">EN</button>
+  </div>
+  <p class="lead" id="t-lead"></p>
+  <div class="stats" id="menu-stats"></div>
+  <button class="btn primary" id="b-throw">Heitä puhelinta</button>
+  <div class="row">
+    <button class="btn" id="b-practice">Harjoitus</button>
+    <button class="btn" id="b-tricks">Temput</button>
+    <button class="btn" id="b-sensors">Anturit</button>
+  </div>
+  <div class="foot">
+    <button class="link" id="b-safety">Turvallisuus</button>
+    <button class="link" id="b-sound">Äänet päällä</button>
+  </div>
+</section>
+
+<section class="sheet" id="safety" hidden>
+  <h2 id="t-safety-title">Ennen kuin heität</h2>
+  <ul class="safe" id="t-safety-list"></ul>
+  <button class="btn primary" id="b-safety-ok">Ymmärrän</button>
+  <div class="row"><button class="btn" id="b-safety-back">Takaisin</button></div>
+</section>
+
+<section class="sheet" id="result" hidden>
+  <div class="top"><span class="kind" id="res-kind">Heitto</span><span class="badge" id="res-record" hidden>Uusi ennätys!</span></div>
+  <div class="hline"><b class="big" id="res-height">0,00 m</b><span class="air" id="res-air"></span></div>
+  <p class="sub" id="res-sub"></p>
+  <ul class="chips" id="res-tricks"></ul>
+  <div class="calc">
+    <div><span id="t-res-base">Korkeuspisteet</span><b id="res-base">0</b></div>
+    <div><span id="t-res-mult">Kerroin</span><b id="res-mult">× 1,00</b></div>
+    <div class="tot"><span id="t-res-score">Pisteet</span><b id="res-score">0</b></div>
+  </div>
+  <div class="row">
+    <button class="btn" id="b-again">Uudestaan</button>
+    <button class="btn" id="b-replay">Uusinta</button>
+    <button class="btn" id="b-res-menu">Valikko</button>
+  </div>
+  <p class="note" id="res-note"></p>
+</section>
+
+<section class="sheet" id="tricks" hidden>
+  <div class="top">
+    <button class="icon" id="b-tricks-back" aria-label="Takaisin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <h2 id="t-tricks-title">Temput</h2>
+    <b class="count" id="tricks-count"></b>
+  </div>
+  <p class="lead" id="t-tricks-intro"></p>
+  <ul class="list" id="tricks-list"></ul>
+</section>
+
+<section class="sheet" id="sensors" hidden>
+  <div class="top">
+    <button class="icon" id="b-sensors-back" aria-label="Takaisin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <h2 id="t-sensors-title">Anturit</h2>
+  </div>
+  <p class="lead" id="t-sensors-hint"></p>
+  <div class="meters" id="meters"></div>
+  <p class="note" id="sensor-cal"></p>
+  <div class="row"><button class="btn" id="b-reset-pose">Nollaa asento</button></div>
+</section>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+{
+'use strict';
+
+// ---------- Vectors and quaternions ----------
+// Device axes as browsers report them: x to the right along the screen, y up along the screen, z out of the screen.
+// Quaternions are [w, x, y, z] and turn device (body) vectors into world vectors. World: X right, Y up, Z toward the viewer.
+const G = 9.80665, D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const mag = v => Math.hypot(v[0], v[1], v[2]);
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const scl = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const avg = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const unit = v => scl(v, 1 / (mag(v) || 1));
+
+function qmul(a, b) {
+  return [
+    a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+    a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+    a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+    a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+  ];
+}
+function qnorm(q) { const m = Math.hypot(q[0], q[1], q[2], q[3]) || 1; return [q[0] / m, q[1] / m, q[2] / m, q[3] / m]; }
+const qconj = q => [q[0], -q[1], -q[2], -q[3]];
+function qaxis(axis, ang) { const u = unit(axis), s = Math.sin(ang / 2); return [Math.cos(ang / 2), u[0] * s, u[1] * s, u[2] * s]; }
+// advance an orientation by body rates w (rad/s) for dt seconds
+function qstep(q, w, dt) {
+  const m = mag(w), ang = m * dt;
+  if (ang < 1e-9) return q;
+  const s = Math.sin(ang / 2) / m;
+  return qnorm(qmul(q, [Math.cos(ang / 2), w[0] * s, w[1] * s, w[2] * s]));
+}
+function qrot(q, v) {
+  const w = q[0], x = q[1], y = q[2], z = q[3];
+  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+const qangle = q => 2 * Math.acos(Math.min(1, Math.abs(q[0]))) * R2D;   // degrees
+// shortest rotation taking unit vector a onto unit vector b
+function qfromto(a, b) {
+  const d = dot(a, b);
+  if (d < -0.9999) { const p = Math.abs(a[0]) < 0.9 ? cross(a, [1, 0, 0]) : cross(a, [0, 1, 0]); return qaxis(p, Math.PI); }
+  const c = cross(a, b);
+  return qnorm([1 + d, c[0], c[1], c[2]]);
+}
+// a fraction k of rotation q
+function qfrac(q, k) {
+  const ang = 2 * Math.acos(clamp(q[0], -1, 1));
+  if (ang < 1e-6) return [1, 0, 0, 0];
+  return qaxis([q[1], q[2], q[3]], ang * k);
+}
+function qnlerp(a, b, t) {
+  const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+  return qnorm([lerp(a[0], s * b[0], t), lerp(a[1], s * b[1], t), lerp(a[2], s * b[2], t), lerp(a[3], s * b[3], t)]);
+}
+// A pose from the measured "up" direction (device axes): up becomes world Y, and the screen is turned toward the viewer.
+function qFromUp(up) {
+  const q1 = qfromto(unit(up), [0, 1, 0]);
+  const zb = qrot(q1, [0, 0, 1]);
+  let yaw = Math.atan2(zb[0], zb[2]);
+  if (Math.hypot(zb[0], zb[2]) < 0.25) { const yb = qrot(q1, [0, 1, 0]); yaw = Math.atan2(-yb[0], -yb[2]); }
+  return qnorm(qmul(qaxis([0, 1, 0], -yaw), q1));
+}
+function solve3(A, b) {
+  const [a, c, d] = A;
+  const det = a[0] * (c[1] * d[2] - c[2] * d[1]) - a[1] * (c[0] * d[2] - c[2] * d[0]) + a[2] * (c[0] * d[1] - c[1] * d[0]);
+  if (Math.abs(det) < 1e-12) return [0, 0, 0];
+  const col = (i, v) => A.map((row, r) => row.map((x, k) => (k === i ? v[r] : x)));
+  const det3 = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  return [det3(col(0, b)) / det, det3(col(1, b)) / det, det3(col(2, b)) / det];
+}
+const mulM = (M, v) => [dot(M[0], v), dot(M[1], v), dot(M[2], v)];
+
+// ---------- Throw detector ----------
+// Samples: {t (s), a: accelerometer incl. gravity (m/s², device axes), w: rotation rate (rad/s, device axes), g: has gyro}.
+// A phone in free flight feels no gravity. Its accelerometer only feels the spin, because it sits off the centre of mass:
+// a = ω×(ω×r) + α×r, linear in the unknown offset r, so r is fitted by least squares. What the fit can't explain is the
+// hand. Release and catch are timed where that unexplained part crosses half a g, and the height follows from the time
+// in the air T: up for T/2 and down for T/2, so h = g·T²/8.
+// All tuning lives in DET.
+const DET = {
+  win: 4,               // samples that must all look like free fall before a flight starts
+  ffEnter: 0.3 * G,     // ... meaning the unexplained acceleration stays below this
+  edge: 0.5 * G,        // release and catch are timed where it crosses this
+  ffExit: 0.6 * G,      // two samples above this end the flight
+  impact: 1.6 * G,      // one sample above this ends it at once
+  launchMin: 1.25 * G,  // a throw needs a push at least this hard
+  launchLook: 0.6,      // ... within this many seconds before release
+  minFlight: 0.2,       // s: shorter is a wobble in the hand (about 5 cm)
+  maxFlight: 4.2,       // s: longer and the phone was not caught (about 22 m)
+  rMax: 0.1,            // m: accelerometer offset from the centre of mass
+  lambda: 20,           // regularisation of the offset fit, (rad/s)^4
+  keep: 3,              // s of history kept
+  dropMin: 0.25,        // s: a fall without a push this long is reported as a drop
+  softDist: 0.3,        // m: a catch that stops the phone over at least this distance is soft
+  settle: 0.3,          // s after the catch to measure how hard it was
+};
+function rotM(w, al) {   // M with M·r = w×(w×r) + al×r
+  const [a, b, c] = w, ww = a * a + b * b + c * c;
+  return [
+    [a * a - ww, a * b - al[2], a * c + al[1]],
+    [b * a + al[2], b * b - ww, b * c - al[0]],
+    [c * a - al[1], c * b + al[0], c * c - ww],
+  ];
+}
+const lambdaI = () => [[DET.lambda, 0, 0], [0, DET.lambda, 0], [0, 0, DET.lambda]];
+function accumulate(N, y, s) {
+  const M = s.M, a = s.a;
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) N[i][j] += M[0][i] * M[0][j] + M[1][i] * M[1][j] + M[2][i] * M[2][j];
+    y[i] += M[0][i] * a[0] + M[1][i] * a[1] + M[2][i] * a[2];
+  }
+}
+function fitOffset(list) { const N = lambdaI(), y = [0, 0, 0]; for (const s of list) accumulate(N, y, s); return solve3(N, y); }
+const resid = (s, r) => mag(sub(s.a, mulM(s.M, r)));
+function capR(r) { const m = mag(r); return m > DET.rMax ? scl(r, DET.rMax / m) : r; }
+
+function makeDetector(emit, opt) {
+  const accSign = (opt && opt.accSign) || 1;
+  let buf = [], prev = null, state = 'ready', f = null, ex = 0, until = 0, dropT = 0;
+
+  function push(input) {
+    const s = { t: input.t, a: input.a, w: input.w, g: input.g };
+    if (prev) {
+      const gap = s.t - prev.t;
+      if (gap <= 0.0005) return;
+      if (gap > 0.25) {   // the sensor paused (page hidden): start over
+        if (state === 'flight') emit('lost');
+        buf = []; prev = null; f = null; state = 'ready';
+      }
+    }
+    s.am = mag(s.a); s.wm = mag(s.w);
+    s.al = prev ? scl(sub(s.w, prev.w), 1 / Math.max(0.004, s.t - prev.t)) : [0, 0, 0];
+    s.M = rotM(s.w, s.al);
+    buf.push(s);
+    while (buf[0].t < s.t - DET.keep) buf.shift();
+    prev = s;
+    if (state === 'ready') ready();
+    else if (state === 'flight') fly(s);
+    else if (state === 'settle') settle(s);
+    else if (state === 'drop') dropping(s);
+    else if (state === 'cool' && s.t >= until) state = 'ready';
+  }
+
+  function ready() {
+    const n = buf.length;
+    if (n < DET.win + 2) return;
+    const i0 = n - DET.win, win = buf.slice(i0);
+    if (win[DET.win - 1].t - win[0].t > 0.12) return;
+    if (!win.some(s => s.am < DET.ffEnter || s.wm > 3)) return;   // nothing a free flight could explain
+    const r = fitOffset(win);
+    if (mag(r) > DET.rMax) return;
+    for (const s of win) if (resid(s, r) >= DET.ffEnter) return;
+    // walk back to where the hand let go
+    let tr = buf[i0].t, eNext = resid(buf[i0], r), j = i0 - 1;
+    for (; j >= 0; j--) {
+      const e = resid(buf[j], r);
+      if (e >= DET.edge) { tr = buf[j].t + (e - DET.edge) / Math.max(1e-6, e - eNext) * (buf[j + 1].t - buf[j].t); break; }
+      eNext = e; tr = buf[j].t;
+    }
+    const iStart = j + 1;
+    let peak = 0, tp = tr;
+    for (let k = 0; k < iStart; k++) { const b = buf[k]; if (b.t >= tr - DET.launchLook && b.am > peak) { peak = b.am; tp = b.t; } }
+    if (peak < DET.launchMin) { state = 'drop'; dropT = tr; ex = 0; return; }
+    startFlight(tr, iStart, tp);
+  }
+
+  function startFlight(tr, iStart, tp) {
+    // pose at release, for the replay: gravity at the last still moment before the push, then the gyro up to release
+    let q = [1, 0, 0, 0], k0 = -1;
+    for (let k = iStart - 1; k >= 0; k--) {
+      const b = buf[k];
+      if (b.t < tp - 0.02 && Math.abs(b.am - G) < 0.18 * G && b.wm < 2.5) { k0 = k; break; }
+    }
+    if (k0 >= 0) {
+      q = qFromUp(scl(buf[k0].a, accSign / buf[k0].am));
+      for (let k = k0 + 1; k < iStart; k++) q = qstep(q, avg(buf[k - 1].w, buf[k].w), buf[k].t - buf[k - 1].t);
+      if (iStart > 0) q = qstep(q, buf[iStart].w, Math.max(0, tr - buf[iStart - 1].t));
+    }
+    f = {
+      tr, q0: q, qr: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, gyro: buf[iStart].g,
+      N: lambdaI(), y: [0, 0, 0], r: [0, 0, 0], lt: tr, lw: null,
+      snaps: [{ t: tr, q: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, e: 0, wm: 0, a: 0 }],
+    };
+    for (let k = iStart; k < buf.length; k++) accumulate(f.N, f.y, buf[k]);
+    f.r = capR(solve3(f.N, f.y));
+    state = 'flight'; ex = 0;
+    emit('flight', { tr });
+    for (let k = iStart; k < buf.length && state === 'flight'; k++) fly(buf[k], true);
+  }
+
+  function fly(s, fitted) {
+    const dt = s.t - f.lt, w = f.lw ? avg(f.lw, s.w) : s.w;
+    f.qr = qstep(f.qr, w, dt);
+    for (let i = 0; i < 3; i++) f.A[i] += Math.abs(w[i]) * dt * R2D;
+    f.tot += mag(w) * dt * R2D;
+    f.lt = s.t; f.lw = s.w;
+    const e = resid(s, f.r);
+    f.snaps.push({ t: s.t, q: f.qr, A: f.A.slice(), tot: f.tot, e, wm: s.wm, a: s.am });
+    if (e < DET.ffExit) {
+      ex = 0;
+      if (!fitted) { accumulate(f.N, f.y, s); f.r = capR(solve3(f.N, f.y)); }
+    } else if (++ex >= 2 || e >= DET.impact) { land(); return; }
+    if (s.t - f.tr > DET.maxFlight) { state = 'cool'; until = s.t + 1; f = null; emit('lost'); }
+  }
+
+  function land() {
+    const sn = f.snaps;
+    let c = sn.length - ex;   // first sample of the catch
+    while (c > 1 && sn[c - 1].e >= DET.edge) c--;
+    const p = sn[c - 1], q = sn[c];
+    const u = clamp((DET.edge - p.e) / Math.max(1e-6, q.e - p.e), 0, 1);
+    f.tc = lerp(p.t, q.t, u);
+    if (f.tc - f.tr < DET.minFlight) { f = null; state = 'ready'; return; }   // a wobble in the hand
+    f.qc = qnlerp(p.q, q.q, u);
+    f.Ac = p.A.map((x, i) => lerp(x, q.A[i], u));
+    f.totc = lerp(p.tot, q.tot, u);
+    f.peak = Math.max(0, ...sn.slice(1, c).map(x => x.wm)) * R2D;
+    f.path = sn.slice(0, c).map(x => ({ t: x.t - f.tr, q: x.q, tot: x.tot })).concat([{ t: f.tc - f.tr, q: f.qc, tot: f.totc }]);
+    f.impact = Math.max(...sn.slice(c).map(x => x.a));
+    state = 'settle';
+  }
+
+  function settle(s) {
+    if (s.t <= f.tc + DET.settle) { f.impact = Math.max(f.impact, s.am); return; }
+    const done = f; f = null;
+    state = 'cool'; until = done.tc + 0.7;
+    emit('throw', evaluate(done));
+  }
+
+  function dropping(s) {
+    if (s.am > DET.ffExit) {
+      if (++ex >= 2) {
+        const long = s.t - dropT >= DET.dropMin;
+        state = long ? 'cool' : 'ready'; until = s.t + 0.4;
+        if (long) emit('drop');
+      }
+    } else ex = 0;
+    if (state === 'drop' && s.t - dropT > DET.maxFlight) { state = 'cool'; until = s.t + 1; }
+  }
+
+  return {
+    push,
+    reset() { buf = []; prev = null; f = null; state = 'ready'; ex = 0; },
+    get state() { return state; },
+  };
+}
+
+function evaluate(f) {
+  const T = f.tc - f.tr, h = G * T * T / 8, vImp = G * T / 2;
+  // stopping distance of a half-sine braking pulse with this peak
+  const stop = vImp * vImp * Math.PI / (4 * Math.max(0.5, f.impact - G));
+  const res = {
+    T, h, A: f.Ac, total: f.totc, peak: f.peak, land: qangle(f.qc), impactG: f.impact / G, stop,
+    soft: stop >= DET.softDist, gyro: f.gyro, r: f.r, q0: f.q0, path: f.path,
+  };
+  Object.assign(res, judge(res));
+  res.base = Math.round(h * 1000);   // 1 cm = 10 points
+  res.score = Math.round(res.base * res.mult);
+  return res;
+}
+
+// ---------- Tricks ----------
+// Rotation is split by the phone's own axes: x (across the screen) tumbles it end over end, y (along it) rolls it like a
+// rolling pin, z (out of the screen) spins it flat. A trick counts the turns about the axes that carry at least a quarter
+// of the rotation. A flip about x is unstable (the tennis racket effect), which is what the clean and racket flips are about.
+const TRICKS = [
+  { id: 'voltti', bonus: 1.0, per: 'turn' },
+  { id: 'tynnyri', bonus: 0.5, per: 'turn' },
+  { id: 'hyrra', bonus: 0.25, per: 'half' },
+  { id: 'korkkiruuvi', bonus: 1.0, per: 'turn' },
+  { id: 'tuulimylly', bonus: 1.0, per: 'turn' },
+  { id: 'varial', bonus: 0.75, per: 'turn' },
+  { id: 'pesukone', bonus: 1.25, per: 'turn' },
+  { id: 'puhdasvoltti', bonus: 1.5 },
+  { id: 'mailavoltti', bonus: 0.25 },
+  { id: 'telemark', bonus: 0.5 },
+  { id: 'hissi', bonus: 1.0 },
+  { id: 'turbo', bonus: 0.5 },
+  { id: 'pehmea', bonus: 0.25 },
+];
+const BONUS = Object.fromEntries(TRICKS.map(t => [t.id, t.bonus]));
+const turns = deg => Math.floor((deg + 50) / 360);   // 310° already counts as a turn
+const halves = deg => Math.floor((deg + 30) / 180);
+
+function judge(f) {
+  const out = [];
+  const add1 = (id, n) => out.push({ id, n, bonus: BONUS[id] * n });
+  if (f.gyro) {
+    const A = f.A, sum = A[0] + A[1] + A[2];
+    const sig = [0, 1, 2].filter(i => sum > 0 && A[i] / sum >= 0.25 && A[i] >= 120);
+    if (f.total < 40 && f.h >= 0.3) add1('hissi', 1);
+    else if (sig.length === 1) {
+      const i = sig[0];
+      if (i === 0 && turns(A[0])) add1('voltti', turns(A[0]));
+      if (i === 1 && turns(A[1])) add1('tynnyri', turns(A[1]));
+      if (i === 2 && halves(A[2])) add1('hyrra', halves(A[2]));
+    } else if (sig.length > 1 && turns(f.total)) {
+      const n = turns(f.total), k = sig.join('');
+      add1(k === '012' ? 'pesukone' : k === '01' ? 'korkkiruuvi' : k === '02' ? 'tuulimylly' : 'varial', n);
+    }
+    let clean = false;
+    if (sig.length === 1 && sig[0] === 0 && turns(A[0]) && f.land <= 40) { add1('puhdasvoltti', 1); clean = true; }
+    else if (A[0] >= A[1] && A[0] >= A[2] && A[0] >= 0.45 * sum && turns(A[0]) && f.land >= 140) add1('mailavoltti', 1);
+    if (!clean && f.total >= 300 && f.land <= 30) add1('telemark', 1);
+    if (f.peak >= 1080) add1('turbo', 1);
+  }
+  if (f.soft && f.h >= 0.3) add1('pehmea', 1);
+  return { tricks: out, mult: 1 + out.reduce((s, t) => s + t.bonus, 0) };
+}
+
+// ---------- Simulated throw ----------
+// A phone (a 75 × 155 × 9 mm slab) pushed up by a hand, flying free (Euler's equations, so a flip about x turns over by
+// itself as a real one does) and caught. Gives the sensor samples a real throw would give: the practice mode throws
+// with it, and the tests check the detector against its known flight.
+const INERTIA = [155 * 155 + 9 * 9, 75 * 75 + 9 * 9, 75 * 75 + 155 * 155];
+function eulerRate(w) {
+  const [I1, I2, I3] = INERTIA;
+  return [(I2 - I3) * w[1] * w[2] / I1, (I3 - I1) * w[2] * w[0] / I2, (I1 - I2) * w[0] * w[1] / I3];
+}
+function rk4(w, dt) {
+  const k1 = eulerRate(w), k2 = eulerRate(add(w, scl(k1, dt / 2))), k3 = eulerRate(add(w, scl(k2, dt / 2))), k4 = eulerRate(add(w, scl(k3, dt)));
+  return add(w, scl(add(add(k1, scl(k2, 2)), add(scl(k3, 2), k4)), dt / 6));
+}
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function simulate(o) {
+  o = o || {};
+  const rnd = mulberry(o.seed == null ? 7 : o.seed);
+  const gauss = () => { let u = 0; for (let i = 0; i < 6; i++) u += rnd(); return (u - 3) * Math.SQRT2; };
+  const v0 = o.v0 == null ? 4 : o.v0, w0 = o.w0 || [0, 0, 0], r = o.r || [0.018, 0.045, 0.002];
+  const hz = o.hz || 60, jit = o.jitter == null ? 0.002 : o.jitter;
+  const L = o.launch || 0.15, C = o.catchTime || 0.14, pre = o.pre == null ? 0.8 : o.pre, post = o.post == null ? 0.6 : o.post;
+  const sigA = o.noiseA == null ? 0.05 : o.noiseA, sigW = o.noiseW == null ? 0.004 : o.noiseW;
+  const drop = !!o.drop, accSign = o.accSign || 1, t0 = o.t0 == null ? 100 : o.t0;
+  const tR = pre + (drop ? 0 : L), Tf = drop ? (o.dropT || 0.45) : 2 * v0 / G, tC = tR + Tf, end = tC + C + post;
+  const dt = 0.0005;
+  let q = o.q0 ? o.q0.slice() : [1, 0, 0, 0], w = [0, 0, 0], wd = [0, 0, 0], v = 0, phase = 0, vImp = 0;
+  let next = 0.005, tot = 0;
+  const A = [0, 0, 0], samples = [];
+  for (let t = 0; t < end; t += dt) {
+    let aUp = 0;   // upward acceleration of the centre of mass
+    if (t < pre) {
+      w = [0, 0, 0]; wd = [0, 0, 0];
+      // wind-up: a quick dip of the hand before the push (the phone nearly floats for a moment)
+      if (o.windup && t >= pre - 0.2) aUp = (t < pre - 0.1 ? -0.85 : 0.85) * G;
+    }
+    else if (t < tR) {
+      // the push: the hand's force fades to nothing at release, as when the hand starts to slow down
+      const u = (t - pre) / L, k = u * u * (3 - 2 * u), wn = scl(w0, k);
+      aUp = -G * u + (v0 + G * L / 2) * Math.PI / (2 * L) * Math.sin(Math.PI * u);
+      wd = scl(sub(wn, w), 1 / dt); w = wn;
+    } else if (t < tC) {
+      if (phase < 1) { phase = 1; v = drop ? 0 : v0; if (!drop) w = w0.slice(); }
+      wd = eulerRate(w); w = rk4(w, dt); aUp = -G;
+      for (let i = 0; i < 3; i++) A[i] += Math.abs(w[i]) * dt * R2D;
+      tot += mag(w) * dt * R2D;
+    } else if (t < tC + C) {
+      if (phase < 2) { phase = 2; vImp = -v; }
+      // the catch: the hands' force builds up from nothing and brakes the fall
+      const u = (t - tC) / C, wn = scl(w, Math.exp(-dt / 0.025));
+      aUp = -G + G * u + (vImp + G * C / 2) * Math.PI / (2 * C) * Math.sin(Math.PI * u);
+      wd = scl(sub(wn, w), 1 / dt); w = wn;
+    } else { w = [0, 0, 0]; wd = [0, 0, 0]; v = 0; }
+    v += aUp * dt;
+    q = qstep(q, w, dt);
+    if (t >= next) {
+      const fb = qrot(qconj(q), [0, aUp + G, 0]);
+      const spin = add(cross(w, cross(w, r)), cross(wd, r));
+      const a = add(fb, spin).map(x => accSign * (x + gauss() * sigA));
+      const wm = o.noGyro ? [0, 0, 0] : w.map(x => x + gauss() * sigW);
+      samples.push({ t: t0 + t, a, w: wm, g: !o.noGyro });
+      next += 1 / hz + (rnd() - 0.5) * 2 * jit;
+    }
+  }
+  return { samples, truth: { T: drop ? 0 : Tf, h: drop ? 0 : v0 * v0 / (2 * G), A, tot } };
+}
+function detectAll(samples, opt) {
+  const events = [];
+  const d = makeDetector((type, data) => events.push({ type, data }), opt);
+  for (const s of samples) d.push(s);
+  return events;
+}
+
+// ---------- Language ----------
+const IN_APP = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+const LANG_KEY = 'heitto-kieli', SAVE_KEY = 'heitto-tallennus', CAL_KEY = 'heitto-gyro';
+let lang = (() => {
+  try { const s = localStorage.getItem(LANG_KEY); if (s === 'fi' || s === 'en') return s; } catch (e) {}
+  return /^fi\b/i.test(navigator.language || '') ? 'fi' : 'en';
+})();
+const multi = (n, one, fi) => n === 1 ? one : n === 2 ? (fi ? 'Tupla' : 'Double ') + one.toLowerCase() : n === 3 ? (fi ? 'Tripla' : 'Triple ') + one.toLowerCase() : `${n}× ${one.toLowerCase()}`;
+const MARKS = [
+  { h: 0.45, fi: ['Tuoli', 'tuoli'], en: ['Chair', 'a chair'] },
+  { h: 0.75, fi: ['Pöytä', 'pöytä'], en: ['Table', 'a table'] },
+  { h: 1.8, fi: ['Jääkaappi', 'jääkaappi'], en: ['Fridge', 'a fridge'] },
+  { h: 2.1, fi: ['Ovi', 'ovi'], en: ['Door', 'a door'] },
+  { h: 2.5, fi: ['Huoneen katto', 'huoneen katto'], en: ['Ceiling', 'a ceiling'] },
+  { h: 3.05, fi: ['Koripallokori', 'koripallokori'], en: ['Basketball hoop', 'a basketball hoop'] },
+  { h: 5.5, fi: ['Kirahvi', 'kirahvi'], en: ['Giraffe', 'a giraffe'] },
+  { h: 8, fi: ['Omakotitalo', 'omakotitalo'], en: ['House', 'a house'] },
+  { h: 15, fi: ['Koivu', 'koivu'], en: ['Birch tree', 'a birch tree'] },
+];
+const STRINGS = {
+  fi: {
+    home: 'Valikko', points: 'Pisteet', height: 'Korkeus', air: s => `${s} s ilmassa`,
+    lead: 'Heitä puhelin ilmaan ja ota se kiinni. Puhelin mittaa, kauanko se oli ilmassa, ja siitä saadaan korkeus: jokainen sentti on 10 pistettä. Kieppumisesta saa temppukertoimia.',
+    throw: 'Heitä puhelinta', practice: 'Harjoitus', tricks: 'Temput', sensors: 'Anturit', safety: 'Turvallisuus',
+    soundOn: 'Äänet päällä', soundOff: 'Äänet pois', langBtn: 'EN', langAria: 'In English',
+    statH: 'Korkein heitto', statScore: 'Paras tulos', statTricks: 'Temppuja',
+    readyBig: 'Heitä!', readyText: 'Heitä puhelin suoraan ylös ja ota kiinni molemmin käsin. Kieputa sitä, niin saat temppukertoimia.',
+    waiting: 'Käynnistetään antureita…', sensorsOn: hz => `Anturit päällä · ${hz} Hz`, noGyroPill: 'Ei gyroskooppia: vain korkeus',
+    flying: 'Lennossa!', flyingText: h => `Vähintään ${h}`,
+    noSensors: 'Tästä laitteesta ei saada liikeantureita. Avaa peli puhelimen selaimessa tai kokeile harjoitusta.',
+    toPractice: 'Harjoitukseen',
+    drop: 'Se oli pudotus. Heitä puhelin ylöspäin!', lost: 'Lento kesti liian kauan, joten heittoa ei laskettu.',
+    practiceText: 'Pyyhkäise puhelinta ylös. Tartu ylä- tai alapäästä, niin tulee voltti, sivusta hyrrä. Vino pyyhkäisy pyörittää tynnyriä.',
+    practiceWeak: 'Pyyhkäise reippaammin ylöspäin.',
+    resReal: 'Heitto', resPractice: 'Harjoitus', record: 'Uusi ennätys!',
+    higher: x => `Korkeammalle kuin ${x}`, warmup: 'Lämmittelyheitto',
+    noTricks: 'Ei temppuja tällä kertaa. Kieputa puhelinta, niin kerroin kasvaa.',
+    resBase: 'Korkeuspisteet', resMult: 'Kerroin', resScore: 'Pisteet',
+    again: 'Uudestaan', replay: 'Uusinta', nextReady: 'Valmiina seuraavaan heittoon: heitä vain.',
+    noGyroNote: 'Gyroskooppia ei löytynyt, joten korkeus mitattiin mutta temppuja ei tunnistettu.',
+    tricksIntro: 'Kerroin on 1 + temppujen bonukset, ja pisteet ovat korkeuspisteet kertaa kerroin. Temput tunnistetaan puhelimen gyroskoopista ja kiihtyvyysanturista.',
+    done: 'Tehty', donePractice: 'Tehty harjoituksessa', notYet: 'Ei vielä tehty',
+    perTurn: '/ kierros', perHalf: '/ 180°',
+    sensorsHint: 'Käännä puhelinta käsissäsi: kuvan puhelin kääntyy samalla tavalla. Voltti kiertää x-akselia, tynnyri y-akselia ja hyrrä z-akselia.',
+    rate: 'Taajuus', accel: 'Kiihtyvyys', axX: 'x · voltti', axY: 'y · tynnyri', axZ: 'z · hyrrä',
+    calWait: 'Gyroskoopin akseleita tarkistetaan. Käännä puhelinta rauhallisesti eri suuntiin.',
+    calOk: 'Gyroskoopin akselit tarkistettu.', calNone: 'Gyroskooppia ei löytynyt: korkeus mitataan, mutta temppuja ei tunnisteta.',
+    calNoData: 'Liikeantureista ei tule tietoa tällä laitteella.',
+    resetPose: 'Nollaa asento', back: 'Takaisin',
+    safetyTitle: 'Ennen kuin heität',
+    safetyList: [
+      'Heität omalla vastuullasi. Puhelin voi hajota, jos se putoaa.',
+      'Heitä pehmeän alustan, kuten sängyn, yläpuolella.',
+      'Käytä suojakuorta ja ota kiinni molemmin käsin.',
+      'Katso, ettei lähellä ole ihmisiä, lamppuja tai mitään rikkoutuvaa.',
+    ],
+    safetyOk: 'Ymmärrän',
+    trick: {
+      voltti: { n: n => multi(n, 'Voltti', true), d: 'Puhelin kieppuu päästä päähän. Jokainen täysi kierros kasvattaa kerrointa.' },
+      tynnyri: { n: n => multi(n, 'Tynnyri', true), d: 'Puhelin pyörii pituusakselinsa ympäri kuin kaulin.' },
+      hyrra: { n: n => `Hyrrä ${n * 180}`, d: 'Puhelin pyörii näytön tasossa kuin lautanen. Jo puolikas kierros lasketaan.' },
+      korkkiruuvi: { n: n => multi(n, 'Korkkiruuvi', true), d: 'Voltti ja tynnyri yhtä aikaa.' },
+      tuulimylly: { n: n => multi(n, 'Tuulimylly', true), d: 'Voltti ja hyrrä yhtä aikaa.' },
+      varial: { n: n => multi(n, 'Varial', true), d: 'Tynnyri ja hyrrä yhtä aikaa.' },
+      pesukone: { n: n => n === 1 ? 'Pesukone' : n === 2 ? 'Linkous' : 'Turbolinkous', d: 'Puhelin kieppuu kaikkien kolmen akselin ympäri. Kaksi kierrosta on jo linkous.' },
+      puhdasvoltti: { n: () => 'Puhdas voltti', d: 'Voltti, jonka jälkeen näyttö osoittaa samaan suuntaan kuin heittäessä. Fysiikka on vastassa: volttaava puhelin kääntyy yleensä itsestään ympäri.' },
+      mailavoltti: { n: () => 'Mailavoltti', d: 'Voltti, jonka aikana puhelin kääntyi itsestään ympäri. Ilmiö on nimeltään tennismailailmiö eli Džanibekovin efekti.' },
+      telemark: { n: () => 'Telemark', d: 'Puhelin palaa käteen täsmälleen samassa asennossa kuin lähti, vaikka se ehti kieppua vähintään kierroksen.' },
+      hissi: { n: () => 'Hissi', d: 'Suoraan ylös ja alas lähes kääntymättä, vähintään 30 cm. Helpommin sanottu kuin tehty.' },
+      turbo: { n: () => 'Turbo', d: 'Puhelin kieppuu yli kolme kierrosta sekunnissa.' },
+      pehmea: { n: () => 'Pehmeä koppi', d: 'Ota kiinni pehmeästi joustamalla käsillä alaspäin. Lasketaan vähintään 30 cm:n heitoista.' },
+    },
+    recordLine: 'Ennätys',
+  },
+  en: {
+    home: 'Menu', points: 'Points', height: 'Height', air: s => `${s} s in the air`,
+    lead: 'Throw your phone into the air and catch it. The phone measures how long it was in the air, which gives the height: every centimetre is 10 points. Spinning it earns trick multipliers.',
+    throw: 'Throw your phone', practice: 'Practice', tricks: 'Tricks', sensors: 'Sensors', safety: 'Safety',
+    soundOn: 'Sound on', soundOff: 'Sound off', langBtn: 'FI', langAria: 'Suomeksi',
+    statH: 'Highest throw', statScore: 'Best score', statTricks: 'Tricks',
+    readyBig: 'Throw!', readyText: 'Throw the phone straight up and catch it with both hands. Spin it to earn trick multipliers.',
+    waiting: 'Starting the sensors…', sensorsOn: hz => `Sensors on · ${hz} Hz`, noGyroPill: 'No gyroscope: height only',
+    flying: 'Flying!', flyingText: h => `At least ${h}`,
+    noSensors: 'This device gives no motion sensor data. Open the game in a phone browser, or try practice.',
+    toPractice: 'To practice',
+    drop: 'That was a drop. Throw the phone upward!', lost: 'The flight lasted too long, so the throw did not count.',
+    practiceText: 'Swipe the phone up. Grab the top or bottom end for a flip, a side for a spinner. A slanted swipe makes a barrel roll.',
+    practiceWeak: 'Swipe upward a bit faster.',
+    resReal: 'Throw', resPractice: 'Practice', record: 'New record!',
+    higher: x => `Higher than ${x}`, warmup: 'Warm-up throw',
+    noTricks: 'No tricks this time. Spin the phone to raise the multiplier.',
+    resBase: 'Height points', resMult: 'Multiplier', resScore: 'Points',
+    again: 'Again', replay: 'Replay', nextReady: 'Ready for the next throw: just throw.',
+    noGyroNote: 'No gyroscope was found, so the height was measured but tricks were not detected.',
+    tricksIntro: 'The multiplier is 1 + the bonuses of your tricks, and the points are the height points times the multiplier. Tricks are detected from the phone’s gyroscope and accelerometer.',
+    done: 'Landed', donePractice: 'Landed in practice', notYet: 'Not landed yet',
+    perTurn: '/ turn', perHalf: '/ 180°',
+    sensorsHint: 'Turn the phone in your hands: the phone in the picture turns the same way. A flip turns about x, a barrel roll about y and a spinner about z.',
+    rate: 'Rate', accel: 'Acceleration', axX: 'x · flip', axY: 'y · roll', axZ: 'z · spin',
+    calWait: 'Checking the gyroscope axes. Turn the phone calmly in different directions.',
+    calOk: 'Gyroscope axes checked.', calNone: 'No gyroscope found: the height is measured, but tricks are not detected.',
+    calNoData: 'No motion sensor data on this device.',
+    resetPose: 'Reset pose', back: 'Back',
+    safetyTitle: 'Before you throw',
+    safetyList: [
+      'You throw at your own risk. The phone may break if it falls.',
+      'Throw over something soft, such as a bed.',
+      'Use a protective case and catch with both hands.',
+      'Make sure there are no people, lamps or anything breakable nearby.',
+    ],
+    safetyOk: 'I understand',
+    trick: {
+      voltti: { n: n => multi(n, 'Flip', false), d: 'The phone tumbles end over end. Every full turn raises the multiplier.' },
+      tynnyri: { n: n => multi(n, 'Barrel roll', false), d: 'The phone rolls around its long axis like a rolling pin.' },
+      hyrra: { n: n => `Spinner ${n * 180}`, d: 'The phone spins flat in the plane of its screen. Half a turn already counts.' },
+      korkkiruuvi: { n: n => multi(n, 'Corkscrew', false), d: 'A flip and a barrel roll at the same time.' },
+      tuulimylly: { n: n => multi(n, 'Windmill', false), d: 'A flip and a spinner at the same time.' },
+      varial: { n: n => multi(n, 'Varial', false), d: 'A barrel roll and a spinner at the same time.' },
+      pesukone: { n: n => n === 1 ? 'Washing machine' : n === 2 ? 'Spin cycle' : 'Turbo spin cycle', d: 'The phone tumbles around all three axes. Two turns make it a spin cycle.' },
+      puhdasvoltti: { n: () => 'Clean flip', d: 'A flip that ends with the screen facing the same way as when thrown. Physics is against you: a flipping phone usually turns itself over.' },
+      mailavoltti: { n: () => 'Racket flip', d: 'A flip during which the phone turned itself over: the tennis racket effect, also called the Dzhanibekov effect.' },
+      telemark: { n: () => 'Telemark', d: 'The phone lands back in your hand in exactly the pose it left, after at least one full turn.' },
+      hissi: { n: () => 'Elevator', d: 'Straight up and down with almost no rotation, at least 30 cm. Easier said than done.' },
+      turbo: { n: () => 'Turbo', d: 'The phone spins faster than three turns per second.' },
+      pehmea: { n: () => 'Soft catch', d: 'Catch it gently, letting your hands give way. Counts on throws of 30 cm or more.' },
+    },
+    recordLine: 'Record',
+  },
+};
+const T = () => STRINGS[lang];
+const numFmt = {};
+function nf(x, d) {
+  const key = lang + d;
+  if (!numFmt[key]) numFmt[key] = new Intl.NumberFormat(lang === 'fi' ? 'fi-FI' : 'en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return numFmt[key].format(x);
+}
+const fmtH = h => `${nf(h, 2)} m`;
+const fmtBonus = b => '+' + nf(b, Number.isInteger(b * 2) ? 1 : 2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const trickName = t => T().trick[t.id].n(t.n || 1);
+
+// ---------- Saved progress ----------
+const blankRec = () => ({ score: 0, h: 0, mult: 0, n: 0 });
+let save = { rec: { real: blankRec(), practice: blankRec() }, got: {}, safety: false, sound: true };
+try {
+  const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+  if (s && s.rec) save = Object.assign(save, s, { rec: { real: Object.assign(blankRec(), s.rec.real), practice: Object.assign(blankRec(), s.rec.practice) } });
+} catch (e) {}
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+function record(kind, res) {
+  const r = save.rec[kind], first = r.n === 0;
+  const newScore = res.score > r.score, newH = res.h > r.h;
+  r.n++;
+  if (newScore) r.score = res.score;
+  if (newH) r.h = res.h;
+  if (res.mult > r.mult) r.mult = res.mult;
+  for (const t of res.tricks) if (save.got[t.id] !== 'real') save.got[t.id] = kind;
+  store();
+  return { isRecord: !first && (newScore || newH) };
+}
+
+// ---------- Sensors ----------
+// Browsers report rotationRate alpha, beta, gamma about the device x, y and z axes (the spec once said z, x, y). The
+// mapping is checked while the phone is turned in the hand: a turn rotates the gravity the accelerometer sees, and only
+// the right mapping predicts that rotation. The same check notices a gyro that reports rad/s instead of deg/s.
+// iOS reports accelerationIncludingGravity with the opposite sign; only the replay's starting pose cares.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ACC_SIGN = IOS ? -1 : 1;
+const CANDS = [[0, 1, 2, 1], [0, 1, 2, -1], [1, 2, 0, 1], [1, 2, 0, -1]];   // device x, y, z from raw index, and sign
+let cal = { c: 0, unit: 1, sure: false };
+try { const s = JSON.parse(localStorage.getItem(CAL_KEY)); if (s && s.sure && CANDS[s.c]) cal = s; } catch (e) {}
+const calSum = { dot: [0, 0, 0, 0], pp: [0, 0, 0, 0], mm: 0, n: 0, prev: null };
+function mapRaw(raw, c) { const m = CANDS[c]; return [m[3] * raw[m[0]], m[3] * raw[m[1]], m[3] * raw[m[2]]]; }
+function calibrate(t, a, raw) {
+  const am = mag(a), u = scl(a, 1 / (am || 1)), p = calSum.prev;
+  calSum.prev = { t, u, am, raw };
+  if (cal.sure || !p) return;
+  const dt = t - p.t;
+  if (dt <= 0 || dt > 0.06 || Math.abs(am - G) > 0.2 * G || Math.abs(p.am - G) > 0.2 * G || mag(raw) < 1e-3) return;
+  const du = scl(sub(u, p.u), 1 / dt), um = unit(add(u, p.u)), ra = avg(raw, p.raw);
+  if (mag(du) < 0.3 || mag(du) > 7) return;   // turning calmly: gravity's direction moves 17–400 °/s
+  for (let c = 0; c < CANDS.length; c++) {
+    const pred = scl(cross(mapRaw(ra, c), um), -D2R);   // a world-fixed vector seen from a turning device: du/dt = -ω×u
+    calSum.dot[c] += dot(pred, du); calSum.pp[c] += dot(pred, pred);
+  }
+  calSum.mm += dot(du, du);
+  if (++calSum.n < 90) return;
+  const rho = calSum.dot.map((d, c) => d / Math.sqrt(calSum.pp[c] * calSum.mm || 1));
+  const order = rho.map((x, c) => c).sort((x, y) => rho[y] - rho[x]);
+  const best = order[0];
+  if (rho[best] > 0.6 && rho[best] - rho[order[1]] > 0.3) {
+    const k = calSum.dot[best] / calSum.pp[best];
+    cal = { c: best, unit: k > 20 && k < 120 ? R2D : 1, sure: true };
+    try { localStorage.setItem(CAL_KEY, JSON.stringify(cal)); } catch (e) {}
+  } else if (calSum.n > 600) { calSum.dot = [0, 0, 0, 0]; calSum.pp = [0, 0, 0, 0]; calSum.mm = 0; calSum.n = 0; }
+}
+
+const sensor = { listening: false, count: 0, gyro: false, hz: 0, rateN: 0, rateT: 0, last: null, perfOff: 0 };
+const live = { q: [1, 0, 0, 0], t: 0, init: false };
+let armed = false;
+const det = makeDetector(onDetect, { accSign: ACC_SIGN });
+
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null) return;
+  const perf = performance.now() / 1000;
+  const t = e.timeStamp > 0 && e.timeStamp < 1e8 ? e.timeStamp / 1000 : perf;
+  const a = [g.x, g.y, g.z];
+  const rr = e.rotationRate, has = !!(rr && rr.alpha != null);
+  const raw = has ? [rr.alpha, rr.beta, rr.gamma] : [0, 0, 0];
+  if (has) calibrate(t, a, raw);
+  const w = has ? scl(mapRaw(raw, cal.c), D2R * cal.unit) : [0, 0, 0];
+  const s = { t, a, w, g: has };
+  sensor.count++; sensor.gyro = has; sensor.last = s; sensor.perfOff = perf - t;
+  if (!sensor.rateT) sensor.rateT = t;
+  if (++sensor.rateN >= 30) { sensor.hz = Math.round(sensor.rateN / Math.max(0.01, t - sensor.rateT)); sensor.rateN = 0; sensor.rateT = t; }
+  livePose(s);
+  if (armed) det.push(s);
+}
+// The phone in the picture follows the real one: gyro, held upright by gravity, screen kept toward the viewer.
+function livePose(s) {
+  const am = mag(s.a), up = scl(s.a, ACC_SIGN / (am || 1));
+  if (!live.init) { live.q = qFromUp(up); live.init = true; live.t = s.t; return; }
+  const dt = clamp(s.t - live.t, 0, 0.05);
+  live.t = s.t;
+  live.q = qstep(live.q, s.w, dt);
+  if (Math.abs(am - G) < 0.15 * G) live.q = qnorm(qmul(qfrac(qfromto(unit(qrot(live.q, up)), [0, 1, 0]), s.g ? 0.03 : 0.2), live.q));
+  const z = qrot(live.q, [0, 0, 1]);
+  if (Math.hypot(z[0], z[2]) > 0.3) live.q = qnorm(qmul(qaxis([0, 1, 0], -Math.atan2(z[0], z[2]) * 0.03), live.q));
+}
+// iOS asks for permission (from a tap). Some other browsers have the same call too; whatever it answers, the listener
+// goes on, and the game tells "no sensors" from samples that never arrive.
+async function sensorsOn() {
+  let ok = true;
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      ok = (await DeviceMotionEvent.requestPermission()) === 'granted';
+    }
+  } catch (e) {}
+  if (!sensor.listening) { window.addEventListener('devicemotion', onMotion); sensor.listening = true; }
+  return ok || sensor.count > 0;
+}
+
+// Keep the screen on while waiting for a throw (holding the phone does not count as touching it).
+// The Android app uses the keep-awake plugin (WebView has no Wake Lock API); browsers use navigator.wakeLock.
+let wakeLock = null;
+async function screenAwake(on) {
+  const plugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake;
+  try {
+    if (plugin) { await (on ? plugin.keepAwake() : plugin.allowSleep()); return; }
+    if (on && !wakeLock && navigator.wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+
+// ---------- Sound ----------
+let ac = null;
+function audio() {
+  if (!save.sound) return null;
+  try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { ac = null; }
+  return ac;
+}
+function tone(freq, dur, type, vol, when, slide) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime + (when || 0), o = a.createOscillator(), g = a.createGain();
+  o.type = type || 'triangle';
+  o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol || 0.12, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+const sfx = {
+  whistle: null,
+  flyStart() {
+    this.flyStop();
+    const a = audio(); if (!a) return;
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = 'sine';
+    o.frequency.setValueAtTime(520, t); o.frequency.linearRampToValueAtTime(1500, t + 3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.06);
+    o.connect(g).connect(a.destination); o.start(t);
+    this.whistle = { o, g };
+  },
+  flyStop() {
+    if (!this.whistle || !ac) { this.whistle = null; return; }
+    const { o, g } = this.whistle, t = ac.currentTime;
+    g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.03); o.stop(t + 0.2);
+    this.whistle = null;
+  },
+  catch() { tone(150, 0.16, 'sine', 0.3, 0, 70); tone(880, 0.18, 'triangle', 0.1, 0.04); },
+  tricks(n) { const notes = [523, 659, 784, 988, 1175, 1319]; for (let i = 0; i < n; i++) tone(notes[i % notes.length], 0.18, 'triangle', 0.12, 0.25 + i * 0.1); },
+  record() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.26, 'square', 0.05, 0.2 + i * 0.12)); },
+  swoosh() { tone(300, 0.25, 'sawtooth', 0.03, 0, 900); },
+};
+function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+// ---------- Drawing ----------
+const $ = id => document.getElementById(id);
+const cv = $('scene'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+}
+window.addEventListener('resize', resize);
+resize();
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const LIGHT = unit([-0.45, 0.75, 0.55]);   // from the sun, upper left, toward the viewer
+const PH = { hx: 37.5, hy: 77.5, hz: 4.6, rad: 10 };   // the phone, in millimetres
+const CASE = '#ff7a2f', GLASS = '#141c2b';
+const RIM = (() => {   // outline seen from the front, counter-clockwise
+  const pts = [], { hx, hy, rad } = PH;
+  for (const [cx, cy, a0] of [[hx - rad, hy - rad, 0], [-hx + rad, hy - rad, 90], [-hx + rad, -hy + rad, 180], [hx - rad, -hy + rad, 270]]) {
+    for (let i = 0; i <= 4; i++) { const a = (a0 + 22.5 * i) * D2R; pts.push([cx + rad * Math.cos(a), cy + rad * Math.sin(a)]); }
+  }
+  return pts;
+})();
+const rgbCache = {};
+function shade(hex, b) {
+  const c = rgbCache[hex] || (rgbCache[hex] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)));
+  return `rgb(${c.map(x => Math.round(clamp(x * b, 0, 255))).join(',')})`;
+}
+const lightOf = n => 0.6 + 0.45 * Math.max(0, dot(n, LIGHT));
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+// The phone as an extruded rounded slab: visible sides, then the face toward the viewer with its details.
+function drawPhone(cx, cy, size, q) {
+  const k = size / (2 * PH.hy);
+  const X = qrot(q, [1, 0, 0]), Y = qrot(q, [0, 1, 0]), Z = qrot(q, [0, 0, 1]);
+  const P = (x, y, z) => [cx + (X[0] * x + Y[0] * y + Z[0] * z) * k, cy - (X[1] * x + Y[1] * y + Z[1] * z) * k];
+  const front = Z[2] >= 0, zf = front ? PH.hz : -PH.hz;
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < RIM.length; i++) {
+    const a = RIM[i], b = RIM[(i + 1) % RIM.length];
+    const nx = b[1] - a[1], ny = a[0] - b[0], nl = Math.hypot(nx, ny);
+    const n = [(X[0] * nx + Y[0] * ny) / nl, (X[1] * nx + Y[1] * ny) / nl, (X[2] * nx + Y[2] * ny) / nl];
+    if (n[2] <= 0) continue;
+    const c = shade(CASE, lightOf(n) * 0.86);
+    ctx.fillStyle = c; ctx.strokeStyle = c; ctx.lineWidth = 1;
+    const p1 = P(a[0], a[1], -PH.hz), p2 = P(b[0], b[1], -PH.hz), p3 = P(b[0], b[1], PH.hz), p4 = P(a[0], a[1], PH.hz);
+    ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+  const nF = front ? Z : scl(Z, -1), lf = lightOf(nF);
+  ctx.beginPath();
+  RIM.forEach((p, i) => { const s = P(p[0], p[1], zf); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); });
+  ctx.closePath();
+  ctx.fillStyle = front ? shade(GLASS, lf) : shade(CASE, lf);
+  ctx.fill();
+  if (Math.abs(Z[2]) < 0.06) return;   // edge-on: the face is a sliver
+  const o = P(0, 0, zf);
+  ctx.save();
+  ctx.transform(X[0] * k, -X[1] * k, -Y[0] * k, Y[1] * k, o[0], o[1]);   // face coordinates: mm, x right, y down
+  const { hx, hy, rad } = PH;
+  if (front) {
+    roundRect(-hx + 2.6, -hy + 2.6, 2 * hx - 5.2, 2 * hy - 5.2, rad - 2.4);
+    const sky = ctx.createLinearGradient(0, -hy, 0, hy);
+    sky.addColorStop(0, shade('#3f93ea', lf)); sky.addColorStop(1, shade('#cdeeff', lf));
+    ctx.fillStyle = sky; ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.fillStyle = shade('#5bb05a', lf); ctx.fillRect(-hx, hy - 26, 2 * hx, 30);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.2; ctx.setLineDash([3.5, 3.5]);
+    ctx.beginPath(); ctx.moveTo(-18, hy - 26); ctx.quadraticCurveTo(0, -hy + 18, 18, hy - 26); ctx.stroke();
+    ctx.setLineDash([]);
+    roundRect(-3.5, -hy + 34, 7, 13, 2); ctx.fillStyle = shade(CASE, lf); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.font = '600 13px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Heitto', 0, 18);
+    // glass shine
+    const sh = 0.08 + 0.22 * Math.max(0, dot(nF, LIGHT));
+    ctx.fillStyle = `rgba(255,255,255,${sh.toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(-hx, -hy + 30); ctx.lineTo(-hx + 40, -hy); ctx.lineTo(-hx + 62, -hy); ctx.lineTo(-hx, -hy + 64); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(0, -hy + 8, 2.2, 0, Math.PI * 2); ctx.fillStyle = '#05080f'; ctx.fill();
+  } else {
+    // camera module, top left as seen from the back
+    roundRect(hx - 27, -hy + 6, 21, 30, 6.5); ctx.fillStyle = shade('#1d2636', lf); ctx.fill();
+    for (const y of [-hy + 13.5, -hy + 28.5]) {
+      ctx.beginPath(); ctx.arc(hx - 16.5, y, 5.6, 0, Math.PI * 2); ctx.fillStyle = shade('#3a4658', lf); ctx.fill();
+      ctx.beginPath(); ctx.arc(hx - 16.5, y, 3.6, 0, Math.PI * 2); ctx.fillStyle = '#06090f'; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(hx - 32, -hy + 12, 2.2, 0, Math.PI * 2); ctx.fillStyle = shade('#fff4d6', lf); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${(0.06 + 0.14 * Math.max(0, dot(nF, LIGHT))).toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(-hx, -hy + 40); ctx.lineTo(-hx + 50, -hy); ctx.lineTo(-hx + 66, -hy); ctx.lineTo(-hx, -hy + 74); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+const CLOUDS = [[0.08, 0.16, 1.1, 0.006], [0.42, 0.07, 0.8, 0.004], [0.7, 0.24, 1.3, 0.005], [0.93, 0.1, 0.7, 0.007], [0.25, 0.4, 0.9, 0.004], [0.6, 0.5, 0.75, 0.006], [0.88, 0.62, 1.0, 0.005]];
+function drawCloud(x, y, s) {
+  const blobs = [[0, 0, 1], [0.9, 0.18, 0.78], [-0.9, 0.22, 0.72], [0.35, -0.45, 0.82], [-0.35, -0.3, 0.7]];
+  ctx.fillStyle = '#d3e7f8';
+  for (const [bx, by, br] of blobs) { ctx.beginPath(); ctx.arc(x + bx * s + s * 0.08, y + by * s + s * 0.12, br * s, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#ffffff';
+  for (const [bx, by, br] of blobs) { ctx.beginPath(); ctx.arc(x + bx * s, y + by * s, br * s, 0, Math.PI * 2); ctx.fill(); }
+}
+function hillPath(y0, amp, f1, f2, ph) {
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, y0 - amp * (0.6 * Math.sin(x / W * f1 + ph) + 0.4 * Math.sin(x / W * f2 + ph * 2)) - amp);
+  ctx.lineTo(W, H); ctx.closePath();
+}
+function drawWorld(ground, vm, now) {
+  const deep = clamp((vm - 2.5) / 10, 0, 1);
+  const g = ctx.createLinearGradient(0, 0, 0, Math.max(ground, 1));
+  g.addColorStop(0, deep > 0 ? shade('#3b8ee6', 1 - deep * 0.45) : '#3b8ee6');
+  g.addColorStop(1, '#cdebff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // sun, upper left
+  const sx = W * 0.14, sy = Math.min(H * 0.14, 120), sr = Math.min(W, H) * 0.06 + 14;
+  const glow = ctx.createRadialGradient(sx, sy, sr * 0.6, sx, sy, sr * 3.2);
+  glow.addColorStop(0, 'rgba(255,246,200,0.75)'); glow.addColorStop(1, 'rgba(255,246,200,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, sx + sr * 3.3, sy + sr * 3.3);
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fillStyle = '#fff3c4'; ctx.fill();
+  const unitSize = Math.min(W, H) * 0.055;
+  for (const [x, y, s, v] of CLOUDS) {
+    const cx = (((x + now * v * (REDUCED ? 0.2 : 1)) % 1.3) + 1.3) % 1.3 * W - 0.15 * W;
+    drawCloud(cx, y * Math.max(ground, H * 0.3) * 0.85 + 30, s * unitSize);
+  }
+  if (ground > H + 40) return;
+  ctx.fillStyle = '#a7d3e6'; hillPath(ground - 30, 26, 5, 11, 1.3); ctx.fill();
+  ctx.fillStyle = '#7cc27a'; hillPath(ground - 8, 16, 7, 15, 0.2); ctx.fill();
+  ctx.fillStyle = '#58ad56'; ctx.fillRect(0, ground, W, H - ground);
+  ctx.fillStyle = '#7ccb6e'; ctx.fillRect(0, ground, W, 4);
+}
+function niceStep(pxPerM) {
+  for (const s of [0.1, 0.25, 0.5, 1, 2, 5, 10]) if (s * pxPerM >= 34) return s;
+  return 20;
+}
+function drawRuler(ground, top, vm, best) {
+  const s = (ground - top) / vm, x0 = 12, step = niceStep(s), minor = step / 5;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x0, top - 6, 5, ground - top + 6);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5;
+  ctx.fillStyle = '#ffffff'; ctx.font = '600 13px Fredoka, sans-serif'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(10,30,70,0.45)'; ctx.shadowBlur = 3;
+  if (minor * s >= 6) for (let m = 0; m <= vm + 1e-6; m += minor) { const y = ground - m * s; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + 7, y); ctx.stroke(); }
+  for (let m = 0; m <= vm + 1e-6; m += step) {
+    const y = ground - m * s;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + 14, y); ctx.stroke();
+    const r2 = Math.round(m * 100) / 100;
+    if (m > 0) ctx.fillText(`${nf(r2, Number.isInteger(r2) ? 0 : Number.isInteger(r2 * 10) ? 1 : 2)} m`, x0 + 18, y);
+  }
+  // things to compare with, on the right
+  ctx.textAlign = 'right'; ctx.font = '600 13px Figtree, sans-serif';
+  for (const mk of MARKS) {
+    if (mk.h > vm) break;
+    const y = ground - mk.h * s;
+    ctx.globalAlpha = 0.85; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.moveTo(W - 132, y); ctx.lineTo(W - 12, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.fillText(`${mk[lang][0]} ${nf(mk.h, 2)} m`, W - 14, y - 10);
+  }
+  if (best > 0 && best <= vm) {
+    const y = ground - best * s;
+    ctx.shadowBlur = 0; ctx.strokeStyle = '#ffb27f'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 7]);
+    ctx.beginPath(); ctx.moveTo(x0 + 18, y); ctx.lineTo(W - 12, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.shadowBlur = 3; ctx.fillStyle = '#fff1e6'; ctx.textAlign = 'left'; ctx.font = '700 14px Figtree, sans-serif';
+    ctx.fillText(`${T().recordLine} ${fmtH(best)}`, x0 + 22, y - 11);
+  }
+  ctx.restore();
+}
+function drawShadow(x, ground, size, height) {
+  const k = 1 / (1 + height * 0.8);
+  ctx.fillStyle = `rgba(20,60,30,${(0.28 * k).toFixed(3)})`;
+  ctx.beginPath(); ctx.ellipse(x, ground + 6, size * 0.42 * k + 6, 6 * k + 2, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+// ---------- View ----------
+const view = { mode: 'menu', anim: null, disp: null, ground: 0, vm: 1.5, lastT: 0, practice: 'ready', drag: null };
+const realHero = { mode: 'ready', res: null, flightAt: 0, noSensor: false };
+function freeArea() {
+  const hud = $('hud'), top = hud.hidden ? 0 : hud.getBoundingClientRect().bottom;
+  let bottom = H;
+  for (const id of ['menu', 'result', 'tricks', 'sensors', 'safety']) { const el = $(id); if (!el.hidden) bottom = Math.min(bottom, el.getBoundingClientRect().top); }
+  return { top, bottom };
+}
+// position of the phone in an animation: straight up and down (with a sideways drift for practice), pose from the path
+function animPose(a, now) {
+  const tau = clamp((now - a.start) * a.speed, 0, a.T);
+  const p = a.path;
+  let i = 1;
+  while (i < p.length - 1 && p[i].t < tau) i++;
+  const p0 = p[i - 1], p1 = p[i], u = p1.t > p0.t ? clamp((tau - p0.t) / (p1.t - p0.t), 0, 1) : 1;
+  const vr = G * a.T / 2;
+  return { tau, h: Math.max(0, vr * tau - G * tau * tau / 2), q: qmul(a.q0, qnlerp(p0.q, p1.q, u)), tot: lerp(p0.tot, p1.tot, u), done: tau >= a.T };
+}
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const now = ms / 1000, dt = clamp(now - (view.lastT || now), 0, 0.1);
+  view.lastT = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const fa = freeArea(), mode = view.mode;
+  const hero = mode === 'menu' || mode === 'tricks' || mode === 'safety' || mode === 'sensors';
+  const a = view.anim;
+  let pose = null;
+  if (a) pose = animPose(a, now);
+  // camera: hand level (the "ground") sits at the bottom of the free area, the ruler spans vm metres above it
+  const groundT = hero ? H + 80 : fa.bottom - Math.max(28, H * 0.05);
+  const best = mode === 'real' ? save.rec.real.h : save.rec.practice.h;
+  const vmT = a ? Math.max(1, a.apex * 1.18 + 0.25) : Math.max(1.4, Math.min(best, 12) * 1.15 + 0.3);
+  const ease = 1 - Math.exp(-dt * 7);
+  const flying = a && !hero && pose && !pose.done;   // hold the camera still while the phone is in the air
+  view.ground = view.ground ? lerp(view.ground, groundT, flying ? 1 : ease) : groundT;
+  view.vm = lerp(view.vm, vmT, flying ? 1 : ease);
+  const top = fa.top + 30, ground = view.ground, s = (ground - top) / view.vm;
+  drawWorld(ground, view.vm, now);
+  if (!hero) drawRuler(ground, top, view.vm, best);
+
+  // where the phone is
+  let target;
+  if (hero) {
+    const free = fa.bottom - fa.top, size = clamp(Math.min(free * 0.7, W * 0.55), 90, 360);
+    let q;
+    if (mode === 'sensors' && sensor.count) q = live.q;
+    else { const t = REDUCED ? now * 0.25 : now; q = qmul(qaxis([0, 1, 0], t * 0.7), qaxis([1, 0, 0], 0.32 + 0.22 * Math.sin(t * 0.9))); }
+    target = { x: W / 2, y: fa.top + free / 2 + (REDUCED ? 0 : Math.sin(now * 1.6) * 6), size, q, h: 0 };
+  } else if (pose) {
+    const small = clamp(H * 0.085, 46, 80), size = Math.max(155 / 1000 * s, small);
+    const x = W / 2 + a.drift * (pose.tau / a.T);
+    target = { x, y: ground - pose.h * s - size * 0.5, size, q: pose.q, h: pose.h };
+    if (a.from && pose.tau < 0.2) {   // practice: grow out of the big phone in the hand
+      const u = pose.tau / 0.2, e = u * u * (3 - 2 * u);
+      target = { x: lerp(a.from.x, target.x, e), y: lerp(a.from.y, target.y, e), size: lerp(a.from.size, target.size, e), q: target.q, h: target.h };
+    }
+  } else {
+    const size = clamp((ground - top) * 0.42, 110, 300);
+    let q = [1, 0, 0, 0];
+    if (mode === 'real' && sensor.count) q = live.q;
+    else if (!REDUCED) q = qmul(qaxis([0, 1, 0], Math.sin(now * 0.8) * 0.25), qaxis([1, 0, 0], Math.sin(now * 1.1) * 0.08));
+    target = { x: W / 2, y: ground - size * 0.62, size, q, h: 0 };
+    if (view.drag) { target.y += clamp(view.drag.dy, -60, 30); target.x += clamp(view.drag.dx, -40, 40); }
+  }
+  const d = view.disp;
+  if (!d || (a && !hero)) view.disp = { ...target };
+  else {
+    const k = 1 - Math.exp(-dt * 12);
+    view.disp = { x: lerp(d.x, target.x, k), y: lerp(d.y, target.y, k), size: lerp(d.size, target.size, k), q: qnlerp(d.q, target.q, k), h: target.h };
+  }
+  const p = view.disp;
+  if (!hero) drawShadow(p.x, ground, p.size * 0.5, p.h);
+  if (pose && !hero && pose.tau > 0.02) {   // trail
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3; ctx.setLineDash([2, 9]); ctx.lineCap = 'round';
+    ctx.beginPath();
+    const vr = G * a.T / 2;
+    for (let i = 0; i <= 30; i++) {
+      const t = pose.tau * i / 30, hh = vr * t - G * t * t / 2;
+      const px = W / 2 + a.drift * (t / a.T), py = ground - hh * s - p.size * 0.5;
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  drawPhone(p.x, p.y, p.size, p.q);
+  if (pose && !hero && pose.tot > 25 && !pose.done) {
+    ctx.save(); ctx.font = '600 18px Fredoka, sans-serif'; ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(10,30,70,0.5)'; ctx.shadowBlur = 4;
+    ctx.fillText(`${Math.round(pose.tot)}°`, p.x + p.size * 0.42 + 10, p.y);
+    ctx.restore();
+  }
+  tickUI(now, pose);
+}
+
+// ---------- Screens ----------
+const SHEETS = ['menu', 'safety', 'result', 'tricks', 'sensors'];
+function show(id) { for (const s of SHEETS) $(s).hidden = s !== id; }
+let toastTimer = 0;
+function toast(text, ms) {
+  const el = $('toast'); el.textContent = text; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, ms || 3500);
+}
+function setStatus(big, text, opts) {
+  const st = $('status');
+  if (big == null && !text) { st.hidden = true; return; }
+  st.hidden = false;
+  $('st-big').textContent = big || ''; $('st-big').hidden = !big;
+  $('st-text').textContent = text || '';
+  $('st-pill').hidden = !(opts && opts.pill);
+  $('b-st-practice').hidden = !(opts && opts.practice);
+}
+function setHud(points, h, air) {
+  $('hud-points').textContent = nf(points, 0);
+  $('hud-height').textContent = fmtH(h);
+  $('hud-air').textContent = air ? T().air(nf(air, 2)) : '';
+}
+
+function goMenu() {
+  armed = false; det.reset(); sfx.flyStop(); screenAwake(false);
+  view.mode = 'menu'; view.anim = null; view.drag = null;
+  $('hud').hidden = true; setStatus(null);
+  renderMenu(); show('menu');
+}
+function renderMenu() {
+  const r = save.rec.real, got = TRICKS.filter(t => save.got[t.id]).length;
+  $('menu-stats').innerHTML = [
+    [T().statH, r.n ? fmtH(r.h) : '–'],
+    [T().statScore, r.n ? nf(r.score, 0) : '–'],
+    [T().statTricks, `${got}/${TRICKS.length}`],
+  ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+}
+
+async function goReal() {
+  const ok = await sensorsOn();
+  audio();
+  if (!save.safety) { view.mode = 'safety'; show('safety'); return; }
+  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(() => {}); } catch (e) {}
+  view.mode = 'real'; view.anim = null;
+  show(null); $('hud').hidden = false;
+  setHud(0, 0, 0);
+  realHero.mode = 'ready'; realHero.noSensor = false;
+  det.reset(); armed = true;
+  screenAwake(true);
+  setStatus(T().readyBig, T().readyText, { pill: true });
+  const started = sensor.count;
+  setTimeout(() => {
+    if (view.mode !== 'real' || sensor.count > started || sensor.count > 0) return;
+    realHero.noSensor = true;
+    setStatus(null, T().noSensors, { practice: true });
+  }, ok ? 1600 : 900);
+}
+function onDetect(type, data) {
+  if (!armed || view.mode !== 'real') return;
+  if (type === 'flight') {
+    realHero.mode = 'flight'; realHero.flightAt = data.tr;
+    show(null); view.anim = null;
+    setStatus(T().flying, '', {});
+    sfx.flyStart();
+  } else if (type === 'throw') {
+    sfx.flyStop(); sfx.catch(); buzz(40);
+    realHero.mode = 'result'; realHero.res = data;
+    const rec = record('real', data);
+    setStatus(null);
+    showResult(data, 'real', rec);
+    startAnim(data, 0.6, 0, null);
+  } else if (type === 'drop' || type === 'lost') {
+    sfx.flyStop();
+    realHero.mode = realHero.res ? 'result' : 'ready';
+    if (realHero.res) { show('result'); setStatus(null); } else setStatus(T().readyBig, T().readyText, { pill: true });
+    toast(type === 'drop' ? T().drop : T().lost);
+  }
+}
+function startAnim(res, speed, drift, from) {
+  view.anim = { T: res.T, apex: res.h, path: res.path, q0: res.q0, speed, drift, from, start: performance.now() / 1000 };
+}
+
+function goPractice() {
+  armed = false; det.reset(); sfx.flyStop(); screenAwake(false);
+  audio();
+  view.mode = 'practice'; view.practice = 'ready'; view.anim = null; view.drag = null;
+  show(null); $('hud').hidden = false;
+  setHud(0, 0, 0);
+  setStatus(null, T().practiceText, {});
+}
+function throwPractice(up, side, gu, gv) {
+  const v0 = clamp(up * 1.7, 1.4, 14);
+  const S = (1.1 + 0.3 * v0) * 2 * Math.PI;   // rad/s for a grab right at the edge
+  const edge = g => Math.sign(g) * clamp((Math.abs(g) - 0.35) / 0.5, 0, 1);
+  const hr = side / Math.max(up, 0.1);
+  const roll = Math.abs(hr) < 0.18 ? 0 : clamp((hr - Math.sign(hr) * 0.18) * 1.8, -1, 1);
+  const w0 = [edge(gv) * S, roll * S, edge(gu) * S].map(c => c + (Math.random() - 0.5) * 0.3);
+  const sim = simulate({ v0, w0, seed: (Math.random() * 1e9) | 0, catchTime: 0.1 + Math.random() * 0.14 });
+  const hit = detectAll(sim.samples).find(e => e.type === 'throw');
+  if (!hit) { toast(T().practiceWeak); return; }
+  const res = hit.data, p = view.disp;
+  view.practice = 'flying';
+  setStatus(null);
+  sfx.swoosh(); sfx.flyStart();
+  startAnim(res, 1, clamp(hr, -1, 1) * W * 0.16, { x: p.x, y: p.y, size: p.size });
+  view.anim.onEnd = () => {
+    sfx.flyStop(); sfx.catch();
+    view.practice = 'result';
+    const rec = record('practice', res);
+    showResult(res, 'practice', rec);
+  };
+}
+
+function showResult(res, kind, rec) {
+  const S = T();
+  $('res-kind').textContent = kind === 'real' ? S.resReal : S.resPractice;
+  $('res-record').textContent = S.record; $('res-record').hidden = !rec.isRecord;
+  $('res-height').textContent = fmtH(res.h);
+  $('res-air').textContent = S.air(nf(res.T, 2));
+  let mark = null;
+  for (const m of MARKS) if (res.h >= m.h) mark = m;
+  $('res-sub').textContent = mark ? S.higher(mark[lang][1]) : S.warmup;
+  $('res-tricks').innerHTML = res.tricks.length
+    ? res.tricks.map((t, i) => `<li style="animation-delay:${i * 90}ms">${esc(trickName(t))}<em>${esc(fmtBonus(t.bonus))}</em></li>`).join('')
+    : `<li class="none">${esc(S.noTricks)}</li>`;
+  $('res-base').textContent = nf(res.base, 0);
+  $('res-mult').textContent = `× ${nf(res.mult, 2)}`;
+  $('res-score').textContent = nf(res.score, 0);
+  $('res-note').textContent = !res.gyro ? S.noGyroNote : kind === 'real' ? S.nextReady : '';
+  $('b-again').hidden = kind === 'real';
+  setHud(res.score, res.h, res.T);
+  show('result');
+  view.lastResult = { res, kind };
+  if (res.tricks.length) sfx.tricks(res.tricks.length);
+  if (rec.isRecord) sfx.record();
+}
+
+function goTricks() {
+  view.mode = 'tricks'; $('hud').hidden = true; setStatus(null);
+  const S = T(), got = TRICKS.filter(t => save.got[t.id]).length;
+  $('tricks-count').textContent = `${got}/${TRICKS.length}`;
+  $('tricks-list').innerHTML = TRICKS.map(t => {
+    const g = save.got[t.id];
+    const bonus = fmtBonus(t.bonus) + (t.per === 'turn' ? ' ' + S.perTurn : t.per === 'half' ? ' ' + S.perHalf : '');
+    return `<li class="${g ? 'yes' : 'no'}"><b>${esc(S.trick[t.id].n(t.id === 'hyrra' ? 2 : 1))}</b><span class="bonus">${esc(bonus)}</span>`
+      + `<p>${esc(S.trick[t.id].d)}</p><span class="got">${esc(g === 'real' ? S.done : g ? S.donePractice : S.notYet)}</span></li>`;
+  }).join('');
+  show('tricks');
+}
+
+async function goSensors() {
+  await sensorsOn();
+  view.mode = 'sensors'; $('hud').hidden = true; setStatus(null);
+  live.init = false;
+  $('meters').innerHTML = [['rate', T().rate, 'one'], ['acc', T().accel, 'one'], ['x', T().axX, ''], ['y', T().axY, ''], ['z', T().axZ, '']]
+    .map(([id, label, cls]) => `<div class="mrow"><span>${esc(label)}</span><div class="bar ${cls}"><i id="m-${id}"></i></div><b id="v-${id}">–</b></div>`).join('');
+  show('sensors');
+  screenAwake(true);
+}
+let meterAt = 0;
+function tickUI(now, pose) {
+  if (view.mode === 'real' && realHero.mode === 'flight' && sensor.last) {
+    const tAir = Math.max(0, now + 0 - (realHero.flightAt + sensor.perfOff));
+    const hMin = G * tAir * tAir / 8;
+    $('st-text').textContent = T().flyingText(fmtH(hMin));
+    setHud(Math.round(hMin * 1000), hMin, tAir);
+  }
+  if (view.mode === 'real' && realHero.mode === 'ready' && !realHero.noSensor) {
+    $('st-pill').classList.toggle('on', sensor.count > 0);
+    $('st-pill-text').textContent = !sensor.count ? T().waiting : !sensor.gyro ? T().noGyroPill : T().sensorsOn(sensor.hz || '…');
+  }
+  if (view.anim && pose) {
+    if (view.mode === 'practice' && !pose.done) setHud(0, pose.h, pose.tau);
+    if (pose.done && view.anim.onEnd) { const f = view.anim.onEnd; view.anim.onEnd = null; setTimeout(f, 250); }
+  }
+  if (view.mode === 'sensors' && now - meterAt > 0.1) {
+    meterAt = now;
+    const s = sensor.last, S = T();
+    const setBar = (id, frac, text, signed) => {
+      const el = $('m-' + id); if (!el) return;
+      const f = clamp(frac, -1, 1);
+      if (signed) { el.style.left = (f < 0 ? 50 + f * 50 : 50) + '%'; el.style.width = Math.abs(f) * 50 + '%'; }
+      else el.style.width = clamp(f, 0, 1) * 100 + '%';
+      $('v-' + id).textContent = text;
+    };
+    if (s) {
+      setBar('rate', sensor.hz / 120, `${sensor.hz || '…'} Hz`);
+      setBar('acc', mag(s.a) / (3 * G), `${nf(mag(s.a) / G, 2)} g`);
+      ['x', 'y', 'z'].forEach((k, i) => setBar(k, s.w[i] * R2D / 720, `${Math.round(s.w[i] * R2D)} °/s`, true));
+    }
+    $('sensor-cal').textContent = !sensor.count ? S.calNoData : !sensor.gyro ? S.calNone : cal.sure ? S.calOk : S.calWait;
+  }
+}
+
+// ---------- Practice input ----------
+cv.addEventListener('pointerdown', e => {
+  if (view.mode !== 'practice' || view.practice !== 'ready' || !view.disp) return;
+  const p = view.disp, hw = p.size * PH.hx / PH.hy / 2, hh = p.size / 2;
+  if (Math.abs(e.clientX - p.x) > hw * 1.35 || Math.abs(e.clientY - p.y) > hh * 1.15) return;
+  audio();
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  view.drag = {
+    id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0,
+    gu: clamp((e.clientX - p.x) / hw, -1, 1), gv: clamp(-(e.clientY - p.y) / hh, -1, 1),
+    pts: [{ x: e.clientX, y: e.clientY, t: performance.now() }],
+  };
+});
+cv.addEventListener('pointermove', e => {
+  const d = view.drag; if (!d || d.id !== e.pointerId) return;
+  d.dx = e.clientX - d.x0; d.dy = e.clientY - d.y0;
+  d.pts.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+  if (d.pts.length > 16) d.pts.shift();
+});
+function endDrag(e) {
+  const d = view.drag; if (!d || d.id !== e.pointerId) return;
+  view.drag = null;
+  const now = performance.now(), last = { x: e.clientX, y: e.clientY, t: now };
+  let first = d.pts[0];
+  for (const p of d.pts) if (now - p.t <= 100) { first = p; break; }
+  const dt = Math.max(16, last.t - first.t) / 1000;
+  const vx = (last.x - first.x) / dt, vy = (last.y - first.y) / dt;
+  const up = -vy / H;
+  if (e.type === 'pointercancel') return;
+  if (up < 0.8) { if (Math.hypot(d.dx, d.dy) > 12) toast(T().practiceWeak, 2000); return; }
+  throwPractice(up, vx / H, d.gu, d.gv);
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+
+// ---------- Buttons ----------
+function applyLang() {
+  const S = T();
+  document.documentElement.lang = lang;
+  $('b-lang').textContent = S.langBtn; $('b-lang').setAttribute('aria-label', S.langAria); $('b-lang').lang = lang === 'fi' ? 'en' : 'fi';
+  $('t-lead').textContent = S.lead;
+  $('b-throw').textContent = S.throw; $('b-practice').textContent = S.practice; $('b-tricks').textContent = S.tricks; $('b-sensors').textContent = S.sensors;
+  $('b-safety').textContent = S.safety; $('b-sound').textContent = save.sound ? S.soundOn : S.soundOff;
+  $('t-points').textContent = S.points; $('t-height').textContent = S.height; $('b-home').setAttribute('aria-label', S.home);
+  $('t-safety-title').textContent = S.safetyTitle; $('t-safety-list').innerHTML = S.safetyList.map(x => `<li>${esc(x)}</li>`).join('');
+  $('b-safety-ok').textContent = S.safetyOk; $('b-safety-back').textContent = S.back;
+  $('t-res-base').textContent = S.resBase; $('t-res-mult').textContent = S.resMult; $('t-res-score').textContent = S.resScore;
+  $('b-again').textContent = S.again; $('b-replay').textContent = S.replay; $('b-res-menu').textContent = S.home;
+  $('t-tricks-title').textContent = S.tricks; $('t-tricks-intro').textContent = S.tricksIntro; $('b-tricks-back').setAttribute('aria-label', S.back);
+  $('t-sensors-title').textContent = S.sensors; $('t-sensors-hint').textContent = S.sensorsHint; $('b-sensors-back').setAttribute('aria-label', S.back);
+  $('b-reset-pose').textContent = S.resetPose; $('b-st-practice').textContent = S.toPractice;
+  renderMenu();
+}
+$('b-lang').addEventListener('click', () => {
+  lang = lang === 'fi' ? 'en' : 'fi';
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+  applyLang();
+});
+$('b-throw').addEventListener('click', goReal);
+$('b-practice').addEventListener('click', goPractice);
+$('b-st-practice').addEventListener('click', goPractice);
+$('b-tricks').addEventListener('click', goTricks);
+$('b-sensors').addEventListener('click', goSensors);
+$('b-home').addEventListener('click', goMenu);
+$('b-tricks-back').addEventListener('click', goMenu);
+$('b-sensors-back').addEventListener('click', goMenu);
+$('b-safety').addEventListener('click', () => { view.mode = 'safety'; show('safety'); });
+$('b-safety-back').addEventListener('click', goMenu);
+$('b-safety-ok').addEventListener('click', () => { save.safety = true; store(); goReal(); });
+$('b-sound').addEventListener('click', () => {
+  save.sound = !save.sound; store();
+  if (!save.sound) sfx.flyStop();
+  $('b-sound').textContent = save.sound ? T().soundOn : T().soundOff;
+});
+$('b-res-menu').addEventListener('click', goMenu);
+$('b-replay').addEventListener('click', () => {
+  const lr = view.lastResult; if (!lr) return;
+  startAnim(lr.res, lr.kind === 'real' ? 0.6 : 1, view.anim ? view.anim.drift : 0, null);
+});
+$('b-again').addEventListener('click', () => {
+  if (view.mode === 'practice') { view.practice = 'ready'; view.anim = null; show(null); setHud(0, 0, 0); setStatus(null, T().practiceText, {}); }
+});
+$('b-reset-pose').addEventListener('click', () => { live.init = false; });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && view.mode !== 'menu') goMenu(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.flyStop(); });
+
+// Android back button inside the Capacitor app: back to the menu, or close the app from the menu
+const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+if (capApp && capApp.addListener) capApp.addListener('backButton', () => { if (view.mode === 'menu') capApp.exitApp(); else goMenu(); });
+
+// for tools/testi.mjs: the detector, the simulator and the trick judge
+window.HEITTO = { DET, TRICKS, simulate, detectAll, judge, makeDetector };
+
+function start(data) {
+  applyLang();
+  if (data && data.mode === 'practice') goPractice(); else goMenu();
+  requestAnimationFrame(frame);
+}
+if (window.claude && window.claude.hot && window.claude.hot.snapshot) {
+  window.claude.hot.snapshot(() => ({ mode: view.mode === 'practice' ? 'practice' : 'menu' }));
+}
+if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start);
+else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
+}
+</script>
