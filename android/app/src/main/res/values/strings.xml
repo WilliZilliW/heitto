@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Heitto</string>
+    <string name="title_activity_main">Heitto</string>
+    <string name="package_name">fi.otsosoft.heitto</string>
+    <string name="custom_url_scheme">fi.otsosoft.heitto</string>
+</resources>

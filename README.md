@@ -62,6 +62,9 @@ Selaimet ilmoittavat kiertonopeuden (`rotationRate`) akseleittain alpha = x, bet
 - `heitto.html`: koko peli ilman `<html>`/`<head>`-runkoa. Muutokset tehdään tähän.
 - `index.html`: täysi verkkosivu GitHub Pagesia varten. `sh build.sh` tekee sen `heitto.html`:stä.
 - `tools/testi.js`, `tools/testi.sh`: tunnistuksen testit.
+- `android/`, `capacitor.config.json`, `package.json`: Android-sovellus (Capacitor 8), joka näyttää pelin `www/`-kansiosta.
+- `tools/sovellus.sh`: tekee sovellusversion `www/`-kansioon. Fontit (`app/fonts/`) ovat mukana, joten peli toimii ilman verkkoa.
+- `tools/kuvake.cjs`: piirtää sovelluskuvakkeet, käynnistyskuvat (`assets/`, `android/app/src/main/res/`) ja Play-kaupan kuvat (`kauppa/`). Aja `node tools/kuvake.cjs` (tarvitsee Playwrightin).
 
 ## Testaus
 
@@ -81,4 +84,45 @@ Ajoitus on 60 Hz:n näytteillä noin ±15 ms, eli metrin heitossa noin ±3 cm.
 
 ## Android
 
-Tulossa. Sovellus tehdään samalla tavalla kuin Pisarassa: Capacitor näyttää pelin `www/`-kansiosta, ja GitHub Actions rakentaa APK:n ja Play-kaupan AAB:n. Peli tunnistaa jo sovellusympäristön (`IN_APP`), pitää näytön päällä KeepAwake-liitännäisellä ja käsittelee Androidin takaisin-napin.
+**Android-testiversio:** https://github.com/WilliZilliW/heitto/releases/download/testi/Heitto.apk (uusin main)
+
+Sovellus on tehty samalla tavalla kuin Pisara: Capacitor näyttää pelin `www/`-kansiosta. Sovelluksessa näyttö pysyy päällä (KeepAwake), Androidin takaisin-nappi palaa valikkoon, ja ruutu on pystyasennossa. Kiihtyvyysanturi ja gyroskooppi toimivat sovelluksessa ilman lupakyselyä.
+
+Android-projekti rakennetaan Java 21:llä:
+
+```bash
+npm install
+```
+
+```bash
+npm run rakenna
+```
+
+```bash
+cd android && ./gradlew assembleDebug
+```
+
+### Testiversio
+
+GitHub Actions ([.github/workflows/apk.yml](.github/workflows/apk.yml)) tekee testi-APK:n jokaisesta mainiin tulevasta muutoksesta ja julkaisee sen esijulkaisuna `testi`, joka korvaa edellisen: https://github.com/WilliZilliW/heitto/releases/download/testi/Heitto.apk. Asenna lataamalla tiedosto puhelimella ja avaamalla se; Android kysyy luvan asentaa sovelluksia tästä lähteestä. Testiversiot allekirjoitetaan repon avaimella `android/testiavain.keystore` (julkinen salasana `android`), joten uusi testiversio asentuu edellisen päälle mutta ei virallisen version päälle.
+
+### Julkaisu
+
+Virallinen versio tehdään tagista. Pushaa tagi, esimerkiksi `v1.0`, niin [.github/workflows/julkaisu.yml](.github/workflows/julkaisu.yml) rakentaa latausavaimella allekirjoitetun APK:n ja AAB:n:
+
+- **APK** julkaistaan tagin GitHub-releasena, joka merkitään uusimmaksi: https://github.com/WilliZilliW/heitto/releases/latest/download/Heitto.apk.
+- **AAB** ladataan Google Playhin kanavalle, jonka repomuuttuja `PLAY_TRACK` kertoo (oletus `alpha` = suljettu testaus). Julkaisutiedote luetaan tiedostoista `kauppa/julkaisutiedote/whatsnew-fi-FI` ja `whatsnew-en-US`. Lataus vaatii salaisuuden `PLAY_SERVICE_ACCOUNT_JSON`; ilman sitä lataus ohitetaan ja AAB haetaan ajon liitteestä käsin (liite säilyy vuorokauden). Ensimmäinen AAB pitää ladata Play Consoleen käsin, kun sovellus luodaan.
+
+Play allekirjoittaa oman kopionsa Googlen avaimella, joten GitHubista ja Playsta asennetut versiot eivät päivitä toisiaan.
+
+```bash
+git tag v1.0
+```
+
+```bash
+git push origin v1.0
+```
+
+Versionumero (versionCode) lasketaan tagista: `v1.0` → 10000, `v1.1.2` → 10102. Työnkulun voi ajaa myös käsin (Actions → Play-julkaisu → Run workflow) ja antaa version itse.
+
+Allekirjoitus tehdään latausavaimella, joka luetaan repon salaisuuksista `HEITTO_UPLOAD_KEYSTORE_BASE64`, `HEITTO_KEYSTORE_PASSWORD`, `HEITTO_KEY_ALIAS` ja `HEITTO_KEY_PASSWORD`. Avainta tai salasanoja ei pidetä repossa.

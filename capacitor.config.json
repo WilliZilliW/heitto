@@ -1,0 +1,12 @@
+{
+  "appId": "fi.otsosoft.heitto",
+  "appName": "Heitto",
+  "webDir": "www",
+  "backgroundColor": "#3b8ee6",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}
