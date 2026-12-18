@@ -53,6 +53,18 @@ Puhdas voltti ja mailavoltti perustuvat oikeaan fysiikkaan. Pyöriminen puhelime
 
 Kaikki tunnistuksen raja-arvot ovat `heitto.html`:n `DET`-taulukossa ja temppujen säännöt `judge`-funktiossa. Ne kannattaa hienosäätää oikeilla heitoilla (erityisesti `softDist` ja `edge`).
 
+## Kentät
+
+Valikon Kentät-napista löytyy 100 kenttää kymmenessä maailmassa: Ensilento, Hyrrä, Tynnyri, Hissi, Voltti, Kaksi akselia, Pesukone ja turbo, Tarkkuus, Kolmoset ja Legenda. Kentät rakentuvat nykyisistä tempuista ja korkeudesta, ja ne vaikeutuvat loppua kohti: ensin yksittäisiä temppuja ja korkeuksia, sitten tarkkoja korkeusikkunoita, yhdistelmiä ja putkia.
+
+- Kenttä läpäistään oikealla heitolla. Harjoitusheitot eivät käy.
+- Kolme seuraavaa läpäisemätöntä kenttää on aina auki, joten hankalan kentän voi jättää myöhemmäksi.
+- Useimmat kentät vaativat yhden heiton, joka täyttää kaikki ehdot (esimerkiksi ”Hyrrä 360, vähintään 50 cm”). Tuloksessa näkyy, mitkä ehdot täyttyivät.
+- Putkikentissä ehdot täytetään peräkkäisillä heitoilla. Pudotus katkaisee putken.
+- Korkeusvaatimukset ovat enintään 1,2 m, koska käden korkeudelta heitetty puhelin osuisi korkeammalla jo sisäkattoon.
+
+Kentät ovat `heitto.html`:n taulukossa `LEVELS`, ja kenttien tekstit tehdään ehdoista automaattisesti suomeksi ja englanniksi.
+
 ## Anturit eri laitteissa
 
 Selaimet ilmoittavat kiertonopeuden (`rotationRate`) akseleittain alpha = x, beta = y, gamma = z. Standardissa järjestys on joskus ollut z, x, y. Peli tarkistaa järjestyksen itse: kun puhelinta käännetään kädessä, kiihtyvyysanturin näkemä painovoiman suunta kääntyy, ja vain oikea järjestys ennustaa sen. Samalla huomataan, jos gyroskooppi antaa radiaaneja sekunnissa asteiden sijaan. Tulos tallennetaan, ja se näkyy Anturit-näkymässä. Jos gyroskooppia ei ole, korkeus mitataan mutta temppuja ei tunnisteta.
@@ -79,6 +91,7 @@ Testit heittävät pelin omalla simulaattorilla (`HEITTO.simulate`). Se mallinta
 - minuutin heiluttelu kädessä ei tuota heittoja
 - kädenheilautukset, joissa puhelin on hetken lähes painoton mutta pysyy kädessä, eivät ole heittoja, ja kohinaiset ja kovaa kieppuvat oikeat heitot hyväksytään
 - temppujen säännöt yksitellen
+- kentät: jokaisen kentän ehdot voi täyttää, heikko heitto ei riitä, putki katkeaa ohiheitosta ja tekstit ovat ehjiä; simuloidut heitot läpäisevät ensimmäiset temppukentät
 
 Ajoitus on 60 Hz:n näytteillä noin ±15 ms, eli metrin heitossa noin ±3 cm.
 
