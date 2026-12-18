@@ -94,7 +94,26 @@ window.heittoTesti = function () {
     const ev = H.detectAll(samples);
     check(!ev.some(e => e.type === 'throw' || e.type === 'flight'), 'heiluttelu kädessä', ev.map(e => e.type).join(','));
   }
-  // 8. the trick judge on its own
+  // 8. a swing of the hand: the phone goes light for a moment but stays in the hand (with the tremor of a hand).
+  // Its push and catch do not match the time it felt weightless, or it is not clean enough to be free fall.
+  let swings = 0, swingThrows = 0;
+  for (const v0 of [1.5, 2, 3, 4, 5]) for (const tau of [0.2, 0.3, 0.45, 0.6]) for (const k of [0.92, 1, 1.06]) for (const seed of [3, 4]) {
+    // a hand that falls with the phone for just the time its push would give (2·v0/g) moves it exactly as a throw
+    // does: only the tremor of the hand tells it apart, so those are left out
+    if (Math.abs(tau - 2 * v0 / G) < 0.15 * tau) continue;
+    swings++;
+    const ev = H.detectAll(H.simulate({ v0, follow: { tau, k, shake: 1.2 }, w0: seed === 4 ? [0, 0, 3] : [0, 0, 0], seed }).samples);
+    const n = ev.filter(e => e.type === 'throw').length;
+    swingThrows += n;
+    check(n === 0, `kädenheilautus v0=${v0} ${tau} s k=${k} s${seed}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
+  }
+  lines.push(`Kädenheilautuksia ${swings}, heitoiksi laskettu ${swingThrows}`);
+  // and real throws, even noisy and spinning ones, are not rejected
+  for (const noiseA of [0.15, 0.3]) for (const w0 of [[0, 0, 0], [12, 0, 0], [8, 8, 8], [0, 0, 20]]) for (const v0 of [2, 5]) {
+    const ev = H.detectAll(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples);
+    check(throwOf(ev).length === 1 && !ev.some(e => e.type === 'reject'), `kohinainen heitto v0=${v0} w=${w0} kohina ${noiseA}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
+  }
+  // 9. the trick judge on its own
   const J = f => H.judge(Object.assign({ gyro: true, h: 1, A: [0, 0, 0], total: 0, peak: 0, land: 0, soft: false }, f));
   const has = (r, id, n) => r.tricks.some(t => t.id === id && (n == null || t.n === n));
   check(has(J({}), 'hissi'), 'hissi', JSON.stringify(J({})));
