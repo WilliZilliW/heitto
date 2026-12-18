@@ -21,6 +21,14 @@ Liikeanturit toimivat vain https-osoitteessa (esimerkiksi GitHub Pages). iPhone 
 
 Kieppuvassa puhelimessa kiihtyvyysanturi tuntee myös pyörimisen, koska se ei ole puhelimen painopisteessä. Peli sovittaa lennon aikana anturin paikan (pienimmän neliösumman sovitus kaavaan a = ω×(ω×r) + α×r), joten kova kieppuminenkaan ei sotke ajanottoa. Pelkkä pudotus ilman heittoliikettä ei ole heitto.
 
+Kädenheilautus voi hetken tuntua anturista painottomalta, joten lento varmistetaan vielä kolmella tavalla ennen kuin se lasketaan:
+
+- **Työntö:** oikeassa heitossa puhelin lähtee kädestä nopeudella g·T/2. Peli laskee kiihtyvyydestä, paljonko vauhtia työntö antoi ylöspäin, ja sen pitää olla 75–130 % siitä, mitä lentoaika vaatii.
+- **Kiinniotto:** puhelin palaa käteen samalla nopeudella alaspäin. Kiinnioton jarrutuksen pitää olla 70–140 % siitä.
+- **Puhdas vapaa lento:** ilmassa anturin pitää näyttää lähes nollaa. Kädessä oleva puhelin tärisee: jos lennon aikainen selittämätön kiihtyvyys on yli 0,07 g (kova kieppuminen saa hieman väljemmän rajan), puhelin oli yhä kädessä.
+
+Jos jokin näistä ei täsmää, heittoa ei lasketa ja peli kertoo: ”Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.”
+
 ## Temput
 
 Puhelimen akselit: **x** kulkee näytön poikki, **y** näytön pituussuunnassa ja **z** näytöstä ulos. Temppu lasketaan niistä akseleista, joiden ympäri on tullut vähintään neljännes koko kiertymisestä. Täysi kierros lasketaan jo 310 asteesta.
@@ -66,6 +74,7 @@ Testit heittävät pelin omalla simulaattorilla (`HEITTO.simulate`). Se mallinta
 - iOS:n käänteinen kiihtyvyysanturi ja puhelin ilman gyroskooppia
 - pudotus ei ole heitto, eikä vauhdinoton notkahdus syö heittoa
 - minuutin heiluttelu kädessä ei tuota heittoja
+- kädenheilautukset, joissa puhelin on hetken lähes painoton mutta pysyy kädessä, eivät ole heittoja, ja kohinaiset ja kovaa kieppuvat oikeat heitot hyväksytään
 - temppujen säännöt yksitellen
 
 Ajoitus on 60 Hz:n näytteillä noin ±15 ms, eli metrin heitossa noin ±3 cm.

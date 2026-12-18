@@ -361,7 +361,15 @@ const DET = {
   keep: 3,              // s of history kept
   dropMin: 0.25,        // s: a fall without a push this long is reported as a drop
   softDist: 0.3,        // m: a catch that stops the phone over at least this distance is soft
-  settle: 0.3,          // s after the catch to measure how hard it was
+  settle: 0.45,         // s after the catch to measure it
+  // A hand that swings up and then slows down at about 1 g makes the phone feel weightless too. A real flight has to
+  // add up: the push gave the phone an upward speed of g·T/2, the catch takes a downward speed of g·T/2 away, and in
+  // between the phone floats smoothly (a hand always shakes a little).
+  // a real throw leaves the hand at g·T/2 and comes back at the same speed; a swing of the hand does not
+  pushMin: 0.75, pushMax: 1.3,    // push speed / (g·T/2)
+  catchMin: 0.7, catchMax: 1.4,   // catch speed / (g·T/2)
+  cleanMax: 0.07 * G,             // median of the unexplained acceleration in the air...
+  cleanSpin: 0.15,                // ...plus this share of the median spin acceleration (a fast spin is harder to explain)
 };
 function rotM(w, al) {   // M with M·r = w×(w×r) + al×r
   const [a, b, c] = w, ww = a * a + b * b + c * c;
@@ -435,20 +443,28 @@ function makeDetector(emit, opt) {
 
   function startFlight(tr, iStart, tp) {
     // pose at release, for the replay: gravity at the last still moment before the push, then the gyro up to release
+    // The same still moment is where the phone was at rest, so the push is measured from there.
     let q = [1, 0, 0, 0], k0 = -1;
+    const launch = [];
     for (let k = iStart - 1; k >= 0; k--) {
       const b = buf[k];
       if (b.t < tp - 0.02 && Math.abs(b.am - G) < 0.18 * G && b.wm < 2.5) { k0 = k; break; }
     }
     if (k0 >= 0) {
       q = qFromUp(scl(buf[k0].a, accSign / buf[k0].am));
-      for (let k = k0 + 1; k < iStart; k++) q = qstep(q, avg(buf[k - 1].w, buf[k].w), buf[k].t - buf[k - 1].t);
+      launch.push({ t: buf[k0].t, s: buf[k0], q });
+      for (let k = k0 + 1; k < iStart; k++) {
+        q = qstep(q, avg(buf[k - 1].w, buf[k].w), buf[k].t - buf[k - 1].t);
+        launch.push({ t: buf[k].t, s: buf[k], q });
+      }
       if (iStart > 0) q = qstep(q, buf[iStart].w, Math.max(0, tr - buf[iStart - 1].t));
+    } else {
+      for (let k = 0; k < iStart; k++) if (buf[k].t >= tr - DET.launchLook) launch.push({ t: buf[k].t, s: buf[k], q: null });
     }
     f = {
-      tr, q0: q, qr: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, gyro: buf[iStart].g,
+      tr, q0: q, hasUp: k0 >= 0, launch, qr: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, gyro: buf[iStart].g,
       N: lambdaI(), y: [0, 0, 0], r: [0, 0, 0], lt: tr, lw: null,
-      snaps: [{ t: tr, q: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, e: 0, wm: 0, a: 0 }],
+      snaps: [{ t: tr, q: [1, 0, 0, 0], A: [0, 0, 0], tot: 0, e: 0, wm: 0, a: 0, s: null }],
     };
     for (let k = iStart; k < buf.length; k++) accumulate(f.N, f.y, buf[k]);
     f.r = capR(solve3(f.N, f.y));
@@ -464,7 +480,7 @@ function makeDetector(emit, opt) {
     f.tot += mag(w) * dt * R2D;
     f.lt = s.t; f.lw = s.w;
     const e = resid(s, f.r);
-    f.snaps.push({ t: s.t, q: f.qr, A: f.A.slice(), tot: f.tot, e, wm: s.wm, a: s.am });
+    f.snaps.push({ t: s.t, q: f.qr, A: f.A.slice(), tot: f.tot, e, wm: s.wm, a: s.am, s });
     if (e < DET.ffExit) {
       ex = 0;
       if (!fitted) { accumulate(f.N, f.y, s); f.r = capR(solve3(f.N, f.y)); }
@@ -486,14 +502,53 @@ function makeDetector(emit, opt) {
     f.peak = Math.max(0, ...sn.slice(1, c).map(x => x.wm)) * R2D;
     f.path = sn.slice(0, c).map(x => ({ t: x.t - f.tr, q: x.q, tot: x.tot })).concat([{ t: f.tc - f.tr, q: f.qc, tot: f.totc }]);
     f.impact = Math.max(...sn.slice(c).map(x => x.a));
+    const es = sn.slice(1, c).map(x => x.e).sort((x, y) => x - y);
+    f.clean = es.length ? es[es.length >> 1] : 0;
+    const ms = sn.slice(1, c).map(x => mag(mulM(x.s.M, f.r))).sort((x, y) => x - y);
+    f.spinMed = ms.length ? ms[ms.length >> 1] : 0;
+    f.post = sn.slice(c).map(x => ({ t: x.t, s: x.s, q: qmul(f.q0, x.q) }));
+    f.pq = sn[sn.length - 1].q; f.plw = sn[sn.length - 1].s.w;
     state = 'settle';
   }
 
   function settle(s) {
+    const last = f.post[f.post.length - 1];
+    f.pq = qstep(f.pq, avg(f.plw, s.w), s.t - last.t); f.plw = s.w;
+    f.post.push({ t: s.t, s, q: qmul(f.q0, f.pq) });
     if (s.t <= f.tc + DET.settle) { f.impact = Math.max(f.impact, s.am); return; }
     const done = f; f = null;
     state = 'cool'; until = done.tc + 0.7;
-    emit('throw', evaluate(done));
+    const why = check(done);
+    if (why) emit('reject', why);
+    else emit('throw', evaluate(done));
+  }
+
+  // Upward speed gained over a list of samples, from the accelerometer along "up" (spin taken out with the fitted
+  // offset). edgeAt: 'end' or 'start', where the list meets the release or the catch, where the force is DET.edge.
+  function speed(list, U, r, edgeAt, tEdge) {
+    const up = x => {
+      const fs = scl(sub(x.s.a, mulM(x.s.M, r)), accSign);
+      return (U && x.q ? dot(fs, qrot(qconj(x.q), U)) : mag(fs)) - G;
+    };
+    const pts = list.map(x => [x.t, up(x)]);
+    if (edgeAt === 'end') pts.push([tEdge, DET.edge - G]); else pts.unshift([tEdge, DET.edge - G]);
+    let v = 0;
+    for (let i = 1; i < pts.length; i++) v += (pts[i][0] - pts[i - 1][0]) * (pts[i][1] + pts[i - 1][1]) / 2;
+    return v;
+  }
+  function check(f) {
+    const T = f.tc - f.tr, vT = G * T / 2;
+    // "up" for the catch: from the pose before the throw, or else from the phone at rest after the catch
+    let U = f.hasUp ? [0, 1, 0] : null;
+    const end = f.post[f.post.length - 1];
+    if (!U && Math.abs(end.s.am - G) < 0.1 * G) U = qrot(end.q, scl(end.s.a, accSign / end.s.am));
+    const vL = speed(f.launch, f.hasUp ? [0, 1, 0] : null, f.r, 'end', f.tr);
+    const vC = U ? speed(f.post, U, f.r, 'start', f.tc) : null;
+    const info = { T, vT, vL, vC, clean: f.clean / G };
+    if (f.clean > DET.cleanMax + DET.cleanSpin * f.spinMed) return Object.assign(info, { why: 'shaky' });
+    if (vL < DET.pushMin * vT || vL > DET.pushMax * vT) return Object.assign(info, { why: 'push' });
+    if (vC != null && (vC < DET.catchMin * vT || vC > DET.catchMax * vT)) return Object.assign(info, { why: 'catch' });
+    return null;
   }
 
   function dropping(s) {
@@ -607,7 +662,7 @@ function simulate(o) {
   const L = o.launch || 0.15, C = o.catchTime || 0.14, pre = o.pre == null ? 0.8 : o.pre, post = o.post == null ? 0.6 : o.post;
   const sigA = o.noiseA == null ? 0.05 : o.noiseA, sigW = o.noiseW == null ? 0.004 : o.noiseW;
   const drop = !!o.drop, accSign = o.accSign || 1, t0 = o.t0 == null ? 100 : o.t0;
-  const tR = pre + (drop ? 0 : L), Tf = drop ? (o.dropT || 0.45) : 2 * v0 / G, tC = tR + Tf, end = tC + C + post;
+  const tR = pre + (drop ? 0 : L), Tf = drop ? (o.dropT || 0.45) : o.follow ? o.follow.tau : 2 * v0 / G, tC = tR + Tf, end = tC + C + post;
   const dt = 0.0005;
   let q = o.q0 ? o.q0.slice() : [1, 0, 0, 0], w = [0, 0, 0], wd = [0, 0, 0], v = 0, phase = 0, vImp = 0;
   let next = 0.005, tot = 0;
@@ -626,7 +681,10 @@ function simulate(o) {
       wd = scl(sub(wn, w), 1 / dt); w = wn;
     } else if (t < tC) {
       if (phase < 1) { phase = 1; v = drop ? 0 : v0; if (!drop) w = w0.slice(); }
-      wd = eulerRate(w); w = rk4(w, dt); aUp = -G;
+      if (o.follow) {
+        // a hand swing: the hand keeps holding the phone, which only feels lighter than in free fall
+        wd = [0, 0, 0]; aUp = -G * (o.follow.k || 1) + gauss() * (o.follow.shake == null ? 1.2 : o.follow.shake);
+      } else { wd = eulerRate(w); w = rk4(w, dt); aUp = -G; }
       for (let i = 0; i < 3; i++) A[i] += Math.abs(w[i]) * dt * R2D;
       tot += mag(w) * dt * R2D;
     } else if (t < tC + C) {
@@ -688,6 +746,7 @@ const STRINGS = {
     noSensors: 'Tästä laitteesta ei saada liikeantureita. Avaa peli puhelimen selaimessa tai kokeile harjoitusta.',
     toPractice: 'Harjoitukseen',
     drop: 'Se oli pudotus. Heitä puhelin ylöspäin!', lost: 'Lento kesti liian kauan, joten heittoa ei laskettu.',
+    reject: 'Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.',
     practiceText: 'Pyyhkäise puhelinta ylös. Tartu ylä- tai alapäästä, niin tulee voltti, sivusta hyrrä. Vino pyyhkäisy pyörittää tynnyriä.',
     practiceWeak: 'Pyyhkäise reippaammin ylöspäin.',
     resReal: 'Heitto', resPractice: 'Harjoitus', record: 'Uusi ennätys!',
@@ -742,6 +801,7 @@ const STRINGS = {
     noSensors: 'This device gives no motion sensor data. Open the game in a phone browser, or try practice.',
     toPractice: 'To practice',
     drop: 'That was a drop. Throw the phone upward!', lost: 'The flight lasted too long, so the throw did not count.',
+    reject: 'Not counted: the phone did not seem to leave your hand.',
     practiceText: 'Swipe the phone up. Grab the top or bottom end for a flip, a side for a spinner. A slanted swipe makes a barrel roll.',
     practiceWeak: 'Swipe upward a bit faster.',
     resReal: 'Throw', resPractice: 'Practice', record: 'New record!',
@@ -1295,11 +1355,11 @@ function onDetect(type, data) {
     setStatus(null);
     showResult(data, 'real', rec);
     startAnim(data, 0.6, 0, null);
-  } else if (type === 'drop' || type === 'lost') {
+  } else if (type === 'drop' || type === 'lost' || type === 'reject') {
     sfx.flyStop();
     realHero.mode = realHero.res ? 'result' : 'ready';
     if (realHero.res) { show('result'); setStatus(null); } else setStatus(T().readyBig, T().readyText, { pill: true });
-    toast(type === 'drop' ? T().drop : T().lost);
+    toast(type === 'drop' ? T().drop : type === 'lost' ? T().lost : T().reject);
   }
 }
 function startAnim(res, speed, drift, from) {
