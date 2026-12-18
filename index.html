@@ -142,11 +142,6 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
 .calc .tot { background: #ffe9db; }
 .calc .tot b { color: var(--accent-deep); font-size: 26px; }
 .note { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
-.diag { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: .85; }
-#t-log-title { margin-top: 18px; font-size: 16px; }
-.log { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.log li { padding: 5px 0; border-top: 1px solid rgba(127,127,127,.2); }
-.log b { color: var(--ink, inherit); font-weight: 600; }
 
 .list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
 .list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 14px; border-radius: 16px; background: var(--soft); }
@@ -237,7 +232,6 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
     <button class="btn" id="b-res-menu">Valikko</button>
   </div>
   <p class="note" id="res-note"></p>
-  <p class="diag" id="res-diag" hidden></p>
 </section>
 
 <section class="sheet" id="tricks" hidden>
@@ -263,9 +257,6 @@ h2 { margin: 0; font: 600 32px/1.05 var(--display); }
   <div class="meters" id="meters"></div>
   <p class="note" id="sensor-cal"></p>
   <div class="row"><button class="btn" id="b-reset-pose">Nollaa asento</button></div>
-  <h3 class="sub" id="t-log-title">Viimeiset lennot</h3>
-  <p class="diag" id="t-log-hint"></p>
-  <ul class="log" id="log-list"></ul>
 </section>
 
 <div class="toast" id="toast" role="status" hidden></div>
@@ -379,8 +370,8 @@ const DET = {
   catchMin: 0.7, catchMax: 1.4,   // catch speed / (g·T/2)
   cleanMax: 0.07 * G,             // median of the unexplained acceleration in the air...
   cleanSpin: 0.15,                // ...plus this share of the median spin acceleration (a fast spin is harder to explain)
-  // The limits above are tuned on simulated throws only. Until real phones confirm them the checks are measured and
-  // shown, but a flight that fails them still counts (makeDetector's enforce option turns the rejection on).
+  // Off: the limits above are tuned on simulated throws only, and on real phones they rejected real throws too.
+  // makeDetector's enforce option turns the check on (the tests use it).
   enforce: false,
 };
 function rotM(w, al) {   // M with M·r = w×(w×r) + al×r
@@ -532,10 +523,10 @@ function makeDetector(emit, opt) {
     const done = f; f = null;
     state = 'cool'; until = done.tc + 0.7;
     // every flight that was announced ends in an event, so the screen never waits for one forever
-    let chk, res;
+    let chk = null, res = null;
     try {
-      chk = check(done);
-      if (!(chk.why && enforce)) { res = evaluate(done); res.check = chk; }
+      if (enforce) chk = check(done);
+      if (!(chk && chk.why)) res = evaluate(done);
     } catch (err) { console.error(err); emit('lost'); return; }
     if (res) emit('throw', res); else emit('reject', chk);
   }
@@ -771,10 +762,6 @@ const STRINGS = {
     toPractice: 'Harjoitukseen',
     drop: 'Se oli pudotus. Heitä puhelin ylöspäin!', lost: 'Lento kesti liian kauan, joten heittoa ei laskettu.',
     reject: 'Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.',
-    diag: t => `Tarkistus: ${t}`, dPush: 'työntö', dCatch: 'koppi', dShake: 'tärinä', dLead: 'työnnön mittaus', dNoUp: 'ei lepoasentoa ennen heittoa',
-    dWould: 'hylkäisi', dWhy: { shaky: 'tärinä', push: 'työntö', catch: 'koppi' },
-    logTitle: 'Viimeiset lennot', logEmpty: 'Ei vielä lentoja.',
-    logHint: 'Työntö ja koppi: mitattu nopeus verrattuna lentoaikaan (oikeassa heitossa noin 100 %, suluissa sama ilman gyroskooppia). Tärinä: kiihtyvyys ilmassa (oikeassa heitossa lähes 0) / raja.',
     practiceText: 'Pyyhkäise puhelinta ylös. Tartu ylä- tai alapäästä, niin tulee voltti, sivusta hyrrä. Vino pyyhkäisy pyörittää tynnyriä.',
     practiceWeak: 'Pyyhkäise reippaammin ylöspäin.',
     resReal: 'Heitto', resPractice: 'Harjoitus', record: 'Uusi ennätys!',
@@ -830,10 +817,6 @@ const STRINGS = {
     toPractice: 'To practice',
     drop: 'That was a drop. Throw the phone upward!', lost: 'The flight lasted too long, so the throw did not count.',
     reject: 'Not counted: the phone did not seem to leave your hand.',
-    diag: t => `Check: ${t}`, dPush: 'push', dCatch: 'catch', dShake: 'shake', dLead: 'push measured over', dNoUp: 'no rest before the throw',
-    dWould: 'would reject', dWhy: { shaky: 'shake', push: 'push', catch: 'catch' },
-    logTitle: 'Recent flights', logEmpty: 'No flights yet.',
-    logHint: 'Push and catch: measured speed against the flight time (about 100 % in a real throw, in brackets the same without the gyroscope). Shake: acceleration in the air (nearly 0 in a real throw) / limit.',
     practiceText: 'Swipe the phone up. Grab the top or bottom end for a flip, a side for a spinner. A slanted swipe makes a barrel roll.',
     practiceWeak: 'Swipe upward a bit faster.',
     resReal: 'Throw', resPractice: 'Practice', record: 'New record!',
@@ -1384,7 +1367,6 @@ function onDetect(type, data) {
     sfx.flyStop(); sfx.catch(); buzz(40);
     realHero.mode = 'result'; realHero.res = data;
     const rec = record('real', data);
-    logFlight(data);
     setStatus(null);
     showResult(data, 'real', rec);
     startAnim(data, 0.6, 0, null);
@@ -1446,8 +1428,6 @@ function showResult(res, kind, rec) {
   $('res-mult').textContent = `× ${nf(res.mult, 2)}`;
   $('res-score').textContent = nf(res.score, 0);
   $('res-note').textContent = !res.gyro ? S.noGyroNote : kind === 'real' ? S.nextReady : '';
-  $('res-diag').hidden = !(kind === 'real' && res.check);
-  if (kind === 'real' && res.check) $('res-diag').textContent = S.diag(diagText(res.check));
   $('b-again').hidden = kind === 'real';
   setHud(res.score, res.h, res.T);
   show('result');
@@ -1469,34 +1449,7 @@ function goTricks() {
   show('tricks');
 }
 
-// ---------- Check log (for tuning the swing checks on real phones) ----------
-const LOG_KEY = 'heitto-loki';
-let flightLog = [];
-try { flightLog = JSON.parse(localStorage.getItem(LOG_KEY) || '[]'); if (!Array.isArray(flightLog)) flightLog = []; } catch (e) { flightLog = []; }
-const pct = x => x == null || !isFinite(x) ? '–' : Math.round(x * 100) + ' %';
-function diagText(c) {
-  const S = T();
-  return `${S.dPush} ${pct(c.push)} · ${S.dCatch} ${pct(c.catch)} · ${S.dShake} ${nf(c.clean, 2)} g` + (c.why ? ` · ${S.dWould}: ${S.dWhy[c.why]}` : '');
-}
-function logFlight(res) {
-  const c = res.check; if (!c) return;
-  flightLog.unshift({
-    at: Date.now(), h: +res.h.toFixed(3), T: +res.T.toFixed(3), push: c.push, catch: c.catch, pushM: c.pushM, catchM: c.catchM,
-    clean: c.clean, cleanLim: c.cleanLim, lead: c.lead, upFrom: c.upFrom, why: c.why, spin: Math.round(res.total),
-  });
-  flightLog.length = Math.min(flightLog.length, 20);
-  try { localStorage.setItem(LOG_KEY, JSON.stringify(flightLog)); } catch (e) {}
-}
-function renderLog() {
-  const S = T();
-  $('log-list').innerHTML = flightLog.length ? flightLog.map((x, i) => {
-    const time = new Date(x.at).toLocaleTimeString(lang === 'fi' ? 'fi-FI' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    return `<li><b>${flightLog.length - i}. ${esc(time)} · ${esc(fmtH(x.h))} · ${nf(x.T, 2)} s · ${x.spin}°</b><br>`
-      + `${esc(S.dPush)} ${pct(x.push)} (${pct(x.pushM)}) · ${esc(S.dCatch)} ${pct(x.catch)} (${pct(x.catchM)})<br>`
-      + `${esc(S.dShake)} ${nf(x.clean, 3)} g / ${nf(x.cleanLim, 3)} g · ${esc(S.dLead)} ${nf(x.lead, 2)} s${x.upFrom ? '' : ' · ' + esc(S.dNoUp)}`
-      + (x.why ? ` · <b>${esc(S.dWhy[x.why])}</b>` : '') + '</li>';
-  }).join('') : `<li>${esc(S.logEmpty)}</li>`;
-}
+try { localStorage.removeItem('heitto-loki'); } catch (e) {}   // the flight log of an earlier test version
 
 async function goSensors() {
   await sensorsOn();
@@ -1504,7 +1457,6 @@ async function goSensors() {
   live.init = false;
   $('meters').innerHTML = [['rate', T().rate, 'one'], ['acc', T().accel, 'one'], ['x', T().axX, ''], ['y', T().axY, ''], ['z', T().axZ, '']]
     .map(([id, label, cls]) => `<div class="mrow"><span>${esc(label)}</span><div class="bar ${cls}"><i id="m-${id}"></i></div><b id="v-${id}">–</b></div>`).join('');
-  renderLog();
   show('sensors');
   screenAwake(true);
 }
@@ -1594,7 +1546,7 @@ function applyLang() {
   $('t-res-base').textContent = S.resBase; $('t-res-mult').textContent = S.resMult; $('t-res-score').textContent = S.resScore;
   $('b-again').textContent = S.again; $('b-replay').textContent = S.replay; $('b-res-menu').textContent = S.home;
   $('t-tricks-title').textContent = S.tricks; $('t-tricks-intro').textContent = S.tricksIntro; $('b-tricks-back').setAttribute('aria-label', S.back);
-  $('t-sensors-title').textContent = S.sensors; $('t-sensors-hint').textContent = S.sensorsHint; $('t-log-title').textContent = S.logTitle; $('t-log-hint').textContent = S.logHint; if (view.mode === 'sensors') renderLog(); $('b-sensors-back').setAttribute('aria-label', S.back);
+  $('t-sensors-title').textContent = S.sensors; $('t-sensors-hint').textContent = S.sensorsHint; $('b-sensors-back').setAttribute('aria-label', S.back);
   $('b-reset-pose').textContent = S.resetPose; $('b-st-practice').textContent = S.toPractice;
   renderMenu();
 }
