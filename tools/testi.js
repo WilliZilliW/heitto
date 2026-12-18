@@ -1,0 +1,133 @@
+// Tests for the throw detector and the trick judge, on throws made by the game's own simulator (HEITTO.simulate),
+// whose true flight is known. Loaded into _testi.html by tools/testi.sh; heittoTesti() runs every case, prints a
+// report in the console and on the page, and returns { ok, failed, lines }.
+window.heittoTesti = function () {
+  const H = window.HEITTO, G = 9.80665;
+  const lines = [], failed = [];
+  let count = 0;
+  const check = (ok, name, detail) => { count++; if (!ok) failed.push(`${name}: ${detail}`); };
+  const throwOf = events => events.filter(e => e.type === 'throw').map(e => e.data);
+  const tol = h => Math.max(0.03, 0.06 * h);   // 60 Hz sampling: about ±15 ms of airtime
+  const offsets = [[0, 0, 0], [0.018, 0.045, 0.002], [-0.03, -0.06, 0.004]];
+  const turns = deg => Math.floor((deg + 50) / 360), halves = deg => Math.floor((deg + 30) / 180);
+
+  // 1. height from airtime, no spin, several sampling rates
+  let worst = 0;
+  for (const hz of [50, 60, 100]) for (const v0 of [1.5, 2, 3, 4, 5, 6, 8, 10]) for (let seed = 1; seed <= 6; seed++) {
+    const sim = H.simulate({ v0, seed, hz });
+    const t = throwOf(H.detectAll(sim.samples));
+    const err = t.length === 1 ? t[0].h - sim.truth.h : NaN;
+    if (Math.abs(err) > Math.abs(worst)) worst = err;
+    check(t.length === 1 && Math.abs(err) <= tol(sim.truth.h), `korkeus v0=${v0} ${hz}Hz s${seed}`, `${t.length} heittoa, virhe ${(err * 100).toFixed(1)} cm`);
+  }
+  lines.push(`Korkeus ilman pyörimistä: suurin virhe ${(worst * 100).toFixed(1)} cm`);
+
+  // 2. spins about each axis, with the accelerometer off the centre of mass
+  const names = ['x', 'y', 'z'];
+  let worstSpin = 0;
+  for (let axis = 0; axis < 3; axis++) for (const rev of [0.7, 1.5, 2.5, 3.5]) for (const r of offsets) for (const v0 of [3, 5]) {
+    const w0 = [0, 0, 0]; w0[axis] = rev * 2 * Math.PI;
+    w0[(axis + 1) % 3] += 0.05; w0[(axis + 2) % 3] -= 0.04;   // no real throw is perfectly clean
+    const sim = H.simulate({ v0, w0, r, seed: 11 + axis });
+    const t = throwOf(H.detectAll(sim.samples));
+    const name = `${names[axis]}-kieppu ${rev} r/s v0=${v0} r=${r}`;
+    if (t.length !== 1) { check(false, name, `${t.length} heittoa`); continue; }
+    const d = t[0], err = d.h - sim.truth.h;
+    if (Math.abs(err) > Math.abs(worstSpin)) worstSpin = err;
+    check(Math.abs(err) <= tol(sim.truth.h), name + ' korkeus', `virhe ${(err * 100).toFixed(1)} cm`);
+    const ids = d.tricks.map(x => x.id);
+    if (axis === 1) {
+      const n = turns(sim.truth.A[1]);
+      check(n === 0 ? !ids.includes('tynnyri') : d.tricks.some(x => x.id === 'tynnyri' && Math.abs(x.n - n) <= (sim.truth.A[1] % 360 > 290 ? 1 : 0)), name + ' tynnyri', `${ids.join(' ')} (tosi ${Math.round(sim.truth.A[1])}°)`);
+    }
+    if (axis === 2) {
+      const n = halves(sim.truth.A[2]);
+      check(n === 0 ? !ids.includes('hyrra') : d.tricks.some(x => x.id === 'hyrra' && Math.abs(x.n - n) <= 1), name + ' hyrrä', `${ids.join(' ')} (tosi ${Math.round(sim.truth.A[2])}°)`);
+    }
+    if (axis === 0 && turns(sim.truth.A[0]) >= 1) {   // flips turn over by themselves (the tennis racket effect), so only the main axis is checked
+      check(d.A[0] >= d.A[1] && d.A[0] >= d.A[2] && ids.length > 0, name + ' voltti', `${ids.join(' ')} A=${d.A.map(Math.round)}`);
+    }
+    // measured rotation close to the truth
+    const aErr = Math.max(...d.A.map((x, i) => Math.abs(x - sim.truth.A[i])));
+    check(aErr < 40, name + ' kulmat', `ero ${aErr.toFixed(0)}°`);
+  }
+  lines.push(`Korkeus pyöriessä: suurin virhe ${(worstSpin * 100).toFixed(1)} cm`);
+
+  // 3. iOS reports the accelerometer the other way round
+  {
+    const sim = H.simulate({ v0: 4, w0: [0, 0, 9], accSign: -1, seed: 5 });
+    const t = throwOf(H.detectAll(sim.samples, { accSign: -1 }));
+    check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h) && t[0].tricks.some(x => x.id === 'hyrra'), 'iOS-etumerkki', JSON.stringify(t.map(x => x.h)));
+  }
+  // 4. no gyroscope: height only
+  {
+    const sim = H.simulate({ v0: 4, noGyro: true, seed: 6 });
+    const t = throwOf(H.detectAll(sim.samples));
+    check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h) && !t[0].gyro && t[0].tricks.every(x => x.id === 'pehmea'), 'ei gyroskooppia', JSON.stringify(t.map(x => [x.h, x.tricks.map(y => y.id)])));
+  }
+  // 5. a drop is not a throw
+  for (const dropT of [0.15, 0.45]) {
+    const ev = H.detectAll(H.simulate({ drop: true, dropT, seed: 8 }).samples);
+    check(!ev.some(e => e.type === 'throw'), `pudotus ${dropT} s`, ev.map(e => e.type).join(','));
+    if (dropT >= 0.3) check(ev.some(e => e.type === 'drop'), `pudotus ${dropT} s ilmoitetaan`, ev.map(e => e.type).join(','));
+  }
+  // 6. a dip of the hand just before the throw must not eat the throw
+  for (const v0 of [2, 4, 6]) {
+    const sim = H.simulate({ v0, windup: true, w0: [0, 0, 7], seed: 9 });
+    const t = throwOf(H.detectAll(sim.samples));
+    check(t.length === 1 && Math.abs(t[0].h - sim.truth.h) <= tol(sim.truth.h), `vauhdinotto v0=${v0}`, JSON.stringify(t.map(x => x.h.toFixed(3))));
+  }
+  // 7. a phone waved and turned in the hand for a minute: no throws
+  {
+    let q = [1, 0, 0, 0], w = [0, 0, 0], acc = [0, 0, 0], seed = 3;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+    const samples = [];
+    for (let i = 0; i < 3600; i++) {
+      const dt = 1 / 60;
+      w = w.map(x => clampN(x * 0.97 + rnd() * 0.9, 5));
+      acc = acc.map(x => clampN(x * 0.9 + rnd() * 3, 0.55 * G));
+      const m = Math.hypot(...w), ang = m * dt;
+      if (ang > 1e-9) { const s = Math.sin(ang / 2) / m; q = qmulT(q, [Math.cos(ang / 2), w[0] * s, w[1] * s, w[2] * s]); }
+      const f = rotT([q[0], -q[1], -q[2], -q[3]], [acc[0], acc[1] + G, acc[2]]);
+      samples.push({ t: 50 + i * dt, a: f, w: w.slice(), g: true });
+    }
+    const ev = H.detectAll(samples);
+    check(!ev.some(e => e.type === 'throw' || e.type === 'flight'), 'heiluttelu kädessä', ev.map(e => e.type).join(','));
+  }
+  // 8. the trick judge on its own
+  const J = f => H.judge(Object.assign({ gyro: true, h: 1, A: [0, 0, 0], total: 0, peak: 0, land: 0, soft: false }, f));
+  const has = (r, id, n) => r.tricks.some(t => t.id === id && (n == null || t.n === n));
+  check(has(J({}), 'hissi'), 'hissi', JSON.stringify(J({})));
+  check(!has(J({ h: 0.2 }), 'hissi'), 'hissi vaatii 30 cm', '');
+  { const r = J({ A: [725, 20, 15], total: 730, land: 12 }); check(has(r, 'voltti', 2) && has(r, 'puhdasvoltti') && !has(r, 'telemark') && r.mult === 4.5, 'tuplavoltti + puhdas', JSON.stringify(r)); }
+  { const r = J({ A: [400, 120, 60], total: 420, land: 175 }); check(has(r, 'voltti', 1) && has(r, 'mailavoltti'), 'mailavoltti', JSON.stringify(r)); }
+  { const r = J({ A: [0, 0, 545], total: 545, land: 178 }); check(has(r, 'hyrra', 3) && r.mult === 1.75, 'hyrrä 540', JSON.stringify(r)); }
+  { const r = J({ A: [0, 370, 360], total: 520, land: 20 }); check(has(r, 'varial', 1) && has(r, 'telemark'), 'varial + telemark', JSON.stringify(r)); }
+  { const r = J({ A: [300, 310, 320], total: 720, peak: 1200 }); check(has(r, 'pesukone', 2) && has(r, 'turbo'), 'linkous + turbo', JSON.stringify(r)); }
+  { const r = J({ A: [380, 0, 370], total: 530 }); check(has(r, 'tuulimylly', 1), 'tuulimylly', JSON.stringify(r)); }
+  { const r = J({ A: [380, 370, 0], total: 530 }); check(has(r, 'korkkiruuvi', 1), 'korkkiruuvi', JSON.stringify(r)); }
+  { const r = J({ A: [0, 355, 0], total: 355, land: 90, soft: true }); check(has(r, 'tynnyri', 1) && has(r, 'pehmea') && r.mult === 1.75, 'tynnyri + pehmeä koppi', JSON.stringify(r)); }
+  { const r = J({ gyro: false, soft: true, h: 0.5 }); check(r.tricks.length === 1 && has(r, 'pehmea'), 'ilman gyroa vain pehmeä koppi', JSON.stringify(r)); }
+
+  function clampN(x, m) { return Math.max(-m, Math.min(m, x)); }
+  function qmulT(a, b) {
+    const q = [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+      a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+    const n = Math.hypot(...q); return q.map(x => x / n);
+  }
+  function rotT(q, v) {
+    const [w, x, y, z] = q, tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+  }
+
+  lines.unshift(failed.length ? `${failed.length}/${count} testiä epäonnistui` : `Kaikki ${count} testiä OK`);
+  const report = lines.concat(failed).join('\n');
+  console.log(report);
+  try {
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:9;max-height:50%;overflow:auto;margin:0;padding:12px;background:#fff;color:#000;font:13px monospace;white-space:pre-wrap';
+    pre.textContent = report; document.body.appendChild(pre);
+  } catch (e) {}
+  return { ok: failed.length === 0, failed, lines };
+};
+if (/[?&]auto\b/.test(location.search)) addEventListener('load', () => setTimeout(window.heittoTesti, 50));
