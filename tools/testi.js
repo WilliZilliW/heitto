@@ -102,7 +102,7 @@ window.heittoTesti = function () {
     // does: only the tremor of the hand tells it apart, so those are left out
     if (Math.abs(tau - 2 * v0 / G) < 0.15 * tau) continue;
     swings++;
-    const ev = H.detectAll(H.simulate({ v0, follow: { tau, k, shake: 1.2 }, w0: seed === 4 ? [0, 0, 3] : [0, 0, 0], seed }).samples);
+    const ev = H.detectAll(H.simulate({ v0, follow: { tau, k, shake: 1.2 }, w0: seed === 4 ? [0, 0, 3] : [0, 0, 0], seed }).samples, { enforce: true });
     const n = ev.filter(e => e.type === 'throw').length;
     swingThrows += n;
     check(n === 0, `kädenheilautus v0=${v0} ${tau} s k=${k} s${seed}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
@@ -110,8 +110,14 @@ window.heittoTesti = function () {
   lines.push(`Kädenheilautuksia ${swings}, heitoiksi laskettu ${swingThrows}`);
   // and real throws, even noisy and spinning ones, are not rejected
   for (const noiseA of [0.15, 0.3]) for (const w0 of [[0, 0, 0], [12, 0, 0], [8, 8, 8], [0, 0, 20]]) for (const v0 of [2, 5]) {
-    const ev = H.detectAll(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples);
+    const ev = H.detectAll(H.simulate({ v0, w0, noiseA, r: [0.03, 0.05, 0.004], seed: 21 }).samples, { enforce: true });
     check(throwOf(ev).length === 1 && !ev.some(e => e.type === 'reject'), `kohinainen heitto v0=${v0} w=${w0} kohina ${noiseA}`, ev.map(e => e.type + (e.data && e.data.why ? ':' + e.data.why : '')).join(','));
+  }
+  // by default the checks are only measured: the swing still counts, with the verdict attached
+  {
+    const ev = H.detectAll(H.simulate({ v0: 3, follow: { tau: 0.3, k: 1, shake: 1.2 }, seed: 3 }).samples);
+    const t = throwOf(ev);
+    check(!H.DET.enforce && t.length === 1 && t[0].check && t[0].check.why, 'tarkistus vain mitataan', JSON.stringify(t.map(x => x.check)));
   }
   // 9. the trick judge on its own
   const J = f => H.judge(Object.assign({ gyro: true, h: 1, A: [0, 0, 0], total: 0, peak: 0, land: 0, soft: false }, f));

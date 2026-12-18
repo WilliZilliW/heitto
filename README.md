@@ -21,13 +21,13 @@ Liikeanturit toimivat vain https-osoitteessa (esimerkiksi GitHub Pages). iPhone 
 
 Kieppuvassa puhelimessa kiihtyvyysanturi tuntee myös pyörimisen, koska se ei ole puhelimen painopisteessä. Peli sovittaa lennon aikana anturin paikan (pienimmän neliösumman sovitus kaavaan a = ω×(ω×r) + α×r), joten kova kieppuminenkaan ei sotke ajanottoa. Pelkkä pudotus ilman heittoliikettä ei ole heitto.
 
-Kädenheilautus voi hetken tuntua anturista painottomalta, joten lento varmistetaan vielä kolmella tavalla ennen kuin se lasketaan:
+Kädenheilautus voi hetken tuntua anturista painottomalta. Siksi lennosta mitataan vielä kolme asiaa:
 
 - **Työntö:** oikeassa heitossa puhelin lähtee kädestä nopeudella g·T/2. Peli laskee kiihtyvyydestä, paljonko vauhtia työntö antoi ylöspäin, ja sen pitää olla 75–130 % siitä, mitä lentoaika vaatii.
 - **Kiinniotto:** puhelin palaa käteen samalla nopeudella alaspäin. Kiinnioton jarrutuksen pitää olla 70–140 % siitä.
 - **Puhdas vapaa lento:** ilmassa anturin pitää näyttää lähes nollaa. Kädessä oleva puhelin tärisee: jos lennon aikainen selittämätön kiihtyvyys on yli 0,07 g (kova kieppuminen saa hieman väljemmän rajan), puhelin oli yhä kädessä.
 
-Jos jokin näistä ei täsmää, heittoa ei lasketa ja peli kertoo: ”Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.”
+Rajat on toistaiseksi viritetty vain simuloiduilla heitoilla, ja oikeilla puhelimilla ne hylkäsivät oikeitakin heittoja. Siksi tarkistukset vain mitataan eikä niiden perusteella hylätä mitään (`DET.enforce: false`). Tuloksen alla näkyy rivi ”Tarkistus: työntö … · koppi … · tärinä …”, ja Anturit-sivulla on 20 viimeisen lennon luvut (myös versiot ilman gyroskooppia). Kun oikeista heitoista ja heilautuksista on lukuja, rajat viritetään niiden mukaan ja hylkäys otetaan käyttöön. Silloin peli kertoo: ”Ei laskettu: puhelin ei näyttänyt olleen irti kädestä.”
 
 ## Temput
 
